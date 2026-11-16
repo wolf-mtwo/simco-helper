@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "SimCo Helper",
+  "version": "0.1.0",
+  "description": "Detecta cuando estás en el Landscape de Sim Companies.",
+  "permissions": ["storage"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "SimCo Helper"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.simcompanies.com/*"],
+      "js": ["hook.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://www.simcompanies.com/*"],
+      "js": ["stores.js", "panel.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
