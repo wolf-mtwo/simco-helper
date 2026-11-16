@@ -84,7 +84,7 @@
       .dialogo dl { margin: 0; }
       .dialogo dt { font-weight: 700; margin-top: 6px; }
       .dialogo dd { margin: 1px 0 0; color: #ccc; font-size: 11px; line-height: 1.35; }
-      .dialogo .estado { margin-top: 8px; padding: 6px; border-radius: 6px; background: rgba(255,255,255,.06); font-size: 11px; line-height: 1.5; }
+      .dialogo .estado { margin-top: 8px; padding: 6px; border-radius: 6px; background: transparent; font-size: 11px; line-height: 1.5; }
       .panel.apagado .bonus label, .panel.apagado .tabs, .panel.apagado .edificios { opacity: .35; pointer-events: none; }
       .todos {
         display: flex; align-items: center; gap: 3px; margin-left: auto;
@@ -92,16 +92,16 @@
       }
       .todos input { margin: 0; cursor: pointer; }
       .bonus select {
-        width: 66px; padding: 1px 2px; background: rgba(0,0,0,.35); color: #fff;
+        width: 66px; padding: 1px 2px; background: transparent; color: #fff;
         border: 1px solid rgba(255,255,255,.25); border-radius: 4px; font: 12px system-ui, sans-serif;
       }
       .bonus select option { background: #1b1f24; }
       .bonus input[type=checkbox] { width: auto; margin: 0; }
-      .fila:hover { background: rgba(255,255,255,.06); }
+      .fila:hover { background: transparent; }
       .dialogo {
         position: absolute; left: 6px; right: 6px; top: 60px; z-index: 5;
-        background: rgba(20,24,28,.96); border: 1px solid rgba(255,255,255,.25);
-        border-radius: 8px; padding: 8px; text-shadow: none; font-size: 12px;
+        background: transparent; border: 1px solid rgba(255,255,255,.25);
+        border-radius: 8px; padding: 8px; text-shadow: 0 0 3px #000, 0 0 2px #000; font-size: 12px;
         max-height: 70vh; overflow-y: auto;
       }
       .dialogo .titulo { display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 6px; }
@@ -119,7 +119,7 @@
       }
       .bonus .campo { display: flex; align-items: center; gap: 3px; }
       .bonus input {
-        width: 58px; padding: 2px 4px; background: rgba(0,0,0,.35); color: #fff;
+        width: 58px; padding: 2px 4px; background: transparent; color: #fff;
         border: 1px solid rgba(255,255,255,.25); border-radius: 4px; font: 12px system-ui, sans-serif;
         text-align: right;
       }
@@ -132,7 +132,7 @@
         width: 28px; height: 28px; font-size: 18px; border: 0; border-radius: 6px;
         background: transparent; cursor: pointer; padding: 0;
       }
-      .edificio:hover { background: rgba(255,255,255,.08); }
+      .edificio:hover { background: transparent; }
       .edificio.off { opacity: .25; filter: grayscale(1); }
 
       .lista { overflow-y: auto; flex: 1; }
@@ -162,6 +162,7 @@
       .extra.na input { cursor: default; }
       .extras .sep { width: 1px; height: 16px; background: rgba(255,255,255,.3); flex: none; }
       .extras .vacio-ex { font-size: 11px; color: #ccc; }
+      .extras .costos { margin-left: auto; flex: none; font-size: 10px; color: #ddd; padding-left: 6px; }
       .info { min-width: 0; flex: 1; }
       .nombre { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .linea1 { display: flex; align-items: baseline; gap: 6px; }
@@ -280,16 +281,25 @@
     const sueldosHora = tienda.sueldo * nivel() * adminMult();
     const costo = costoInsumo(kind);
     if (costo == null) return null;
-    let mejor = null;
-    for (let i = 300; i <= 2500; i++) {          // de 30% a 250% del precio promedio
-      const precio = r.averagePrice * i / 1000;
+    const evaluar = (precio) => {
       const uh = unidadesHora(tienda.id, mod, estado.bonus.quality || 0, r.saturation, precio, estado.bonus.salesSpeed, nivel(), clima);
-      if (!(uh > 0)) continue;
+      if (!(uh > 0)) return null;
       const rlw = precio - sueldosHora / uh;     // Revenue less wages por unidad
-      const hora = (rlw - costo) * uh;
-      if (!mejor || hora > mejor.hora) mejor = { hora, precio, uh, rlw, costo };
+      return { hora: (rlw - costo) * uh, precio, uh, rlw, costo };
+    };
+
+    // Precio de venta = el que propone el juego (Average price, redondeado como en la pantalla de venta).
+    const res = evaluar(Math.round(r.averagePrice * 10) / 10);
+    if (!res) return null;
+
+    // Precio óptimo (el que deja más $/h), solo como referencia en el tooltip.
+    let optimo = null;
+    for (let i = 300; i <= 2500; i++) {          // de 30% a 250% del precio promedio
+      const o = evaluar(r.averagePrice * i / 1000);
+      if (o && (!optimo || o.hora > optimo.hora)) optimo = o;
     }
-    return mejor;
+    res.optimo = optimo;
+    return res;
   }
 
   // ----- Costo de un insumo: precio del mercado o costo de fabricarlo vos -----
@@ -351,9 +361,11 @@
       insumos += q * c;
     }
     const transporte = costoTransporte(kind);
-    const sueldosU = fabrica.sueldo * nivel() * adminMult() / uh;
-    const porUnidad = t.price * (1 - comision()) - transporte - insumos - sueldosU;
-    return { hora: porUnidad * uh, uh, porUnidad, insumos, transporte };
+    const workerU = fabrica.sueldo * nivel() / uh;            // "Unit worker cost" del juego
+    const adminU = workerU * (estado.bonus.admin || 0) / 100;   // "Unit admin cost" del juego
+    const porUnidad = t.price * (1 - comision()) - transporte - insumos - workerU - adminU;
+    const costoU = insumos + workerU + adminU;                  // costo de producir 1 unidad (sin transporte ni comisión)
+    return { hora: porUnidad * uh, uh, porUnidad, insumos, transporte, workerU, adminU, costoU };
   }
 
   // Devuelve { hora, uh, ... } o null si no hay datos para calcularlo.
@@ -451,9 +463,12 @@
       if (g0 && estado.tab === 'tienda') {
         fila.title = `Costo del producto: ${fmt(Math.round(g0.costo * 100) / 100)} (${estado.fuente[t.kind] === 'producido' ? 'producido' : 'mercado'})\n` +
           `Precio promedio retail: ${fmt(retail.get(t.kind).averagePrice)}\n` +
+          (g0.optimo ? `Precio óptimo: ${fmt(Math.round(g0.optimo.precio * 100) / 100)} → $/h ${fmt(Math.round(g0.optimo.hora))}\n` : '') +
           `Revenue less wages: ${fmt(Math.round(g0.rlw * 100) / 100)} por unidad`;
       } else if (g0) {
         fila.title = `Insumos: ${fmt(Math.round(g0.insumos * 100) / 100)} por unidad\n` +
+          `Unit worker cost: ${fmt(Math.round(g0.workerU * 100) / 100)} · Unit admin cost: ${fmt(Math.round(g0.adminU * 100) / 100)}\n` +
+          `Costo de producción: ${fmt(Math.round(g0.costoU * 100) / 100)} por unidad · Transporte: ${fmt(Math.round(g0.transporte * 1000) / 1000)} por unidad\n` +
           `Ganancia: ${fmt(Math.round(g0.porUnidad * 100) / 100)} por unidad` +
           (modProduccion.get(t.kind) ? `\nBonus servidor: ${modProduccion.get(t.kind)}%` : '');
       }
@@ -467,7 +482,7 @@
       const g = ganancia(t.kind);
       const precios = estado.tab === 'tienda'
         ? `Compra: ${fmt(t.price)} ${flecha} · Venta: ${g ? fmt(Math.round(g.precio * 100) / 100) : '—'}`
-        : `Exchange: ${fmt(t.price)} ${flecha} · Transp: ${fmt(Math.round(costoTransporte(t.kind) * 1000) / 1000)}`;
+        : `Exchange: ${fmt(t.price)} ${flecha} · Costo: ${g ? fmt(Math.round(g.costoU * 100) / 100) : '—'}`;
       const uh = g ? `${fmt(Math.round(g.uh * 10) / 10)} u/h` : '';
       const hora = g ? fmt(Math.round(g.hora)) : '—';
       const dia = g ? fmt(Math.round(g.hora * 24)) : '—';
@@ -511,7 +526,17 @@
     if (rc) for (const [k, q] of Object.entries(rc.de)) items.push({ k: Number(k), q });
     if (!items.length) {
       cont.insertAdjacentHTML('beforeend', '<span class="vacio-ex">Sin insumos</span>');
-      return cont;
+    }
+    let costos = null;
+    if (estado.tab === 'produccion') {
+      const g = calcularProduccion(kind);
+      if (g) {
+        const c = document.createElement('span');
+        c.className = 'costos';
+        c.title = `Transporte total por hora: ${fmt(Math.round(g.transporte * 1000) / 1000)} por unidad × ${fmt(Math.round(g.uh * 10) / 10)} u/h`;
+        c.textContent = `Transp: ${fmt(Math.round(g.transporte * g.uh * 100) / 100)}/h`;
+        costos = c;
+      }
     }
     items.forEach((it, i) => {
       if (estado.tab === 'tienda' && i === 1) cont.insertAdjacentHTML('beforeend', '<span class="sep"></span>');
@@ -541,6 +566,7 @@
       lab.append(img, cb);
       cont.appendChild(lab);
     });
+    if (costos) cont.appendChild(costos);   // a la derecha, después de los íconos
     return cont;
   }
   function hace(t) {
