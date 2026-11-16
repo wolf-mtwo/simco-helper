@@ -10,8 +10,8 @@
   const retail = new Map(); // kind -> { saturation, averagePrice } (de resources-retail-info)
 
   const TABS = {
-    tienda:     { label: 'Tienda',     edificios: SIMCO_STORES },
-    produccion: { label: 'Producción', edificios: SIMCO_FACTORIES }
+    tienda:     { label: () => T('tabTienda'),     edificios: SIMCO_STORES },
+    produccion: { label: () => T('tabProduccion'), edificios: SIMCO_FACTORIES }
   };
 
   // Estado (se guarda en chrome.storage.local)
@@ -26,7 +26,9 @@
     server: null, // sellingSpeedMultiplier del clima (no editable)
     economia: SIMCO_ECONOMIA_DEFAULT,
     encendido: true,
-    fuente: {} // kind -> 'producido' (si no está, se usa el precio del mercado)
+    fuente: {}, // kind -> 'producido' (si no está, se usa el precio del mercado)
+    idioma: 'es',
+    orden: 'hora'   // Producción: 'hora' = $/h amarillo · 'exchange' = $/h celeste (con fee y transporte)
   };
   const on = () => estado.encendido;
   const modProduccion = new Map(); // kind -> speedModifier (%) vigente
@@ -43,16 +45,16 @@
     <style>
       :host { all: initial; }
       .panel {
-        position: fixed; top: 0; right: 0; width: ${ANCHO}px; height: 100vh;
-        background: transparent; color: #fff; z-index: 2147483646;
+        position: fixed; top: 0; right: 20px; width: ${ANCHO}px;  /* 20px libres para el scroll de la página */ height: 100vh;
+        background: rgba(12, 15, 19, .6); color: #fff; z-index: 2147483646;  /* oscuro transparente */
         text-shadow: 0 0 3px #000, 0 0 2px #000;
         font: 13px/1.2 system-ui, sans-serif; display: flex; flex-direction: column;
         transition: transform .2s;
       }
-      .panel.cerrado { transform: translateX(${ANCHO}px); }
+      .panel.cerrado { transform: translateX(${ANCHO + 20}px); }
       .toggle {
         position: absolute; left: -24px; top: 50%; width: 24px; height: 48px;
-        background: transparent; color: #fff; border: 0; border-radius: 6px 0 0 6px;
+        background: rgba(12, 15, 19, .6); color: #fff; border: 0; border-radius: 6px 0 0 6px;
         text-shadow: 0 0 3px #000;
         cursor: pointer; font-size: 14px;
       }
@@ -76,6 +78,12 @@
         background: #1f8f4e; color: #fff;
       }
       .power.off { background: #7a2b2b; }
+      .bonus-titulo .derecha { display: inline-flex; gap: 4px; }
+      .lang {
+        font: 700 10px system-ui, sans-serif; padding: 2px 6px; border-radius: 10px;
+        border: 1px solid rgba(255,255,255,.35); cursor: pointer; text-shadow: none;
+        background: transparent; color: #fff;
+      }
       .btn-info {
         width: 15px; height: 15px; margin-left: 4px; padding: 0; border-radius: 50%;
         border: 1px solid rgba(255,255,255,.5); background: transparent; color: #fff;
@@ -91,6 +99,12 @@
         font-size: 11px; cursor: pointer; user-select: none;
       }
       .todos input { margin: 0; cursor: pointer; }
+      .orden {
+        margin-left: auto; padding: 1px 2px; font: 11px system-ui, sans-serif;
+        background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.25); border-radius: 4px;
+      }
+      .orden option { background: #1b1f24; }
+      .orden + .todos { margin-left: 6px; }
       .bonus select {
         width: 66px; padding: 1px 2px; background: transparent; color: #fff;
         border: 1px solid rgba(255,255,255,.25); border-radius: 4px; font: 12px system-ui, sans-serif;
@@ -169,6 +183,9 @@
       .linea1 .nombre { flex: 1; min-width: 0; }
       .uh { flex: none; font: 700 12px system-ui, sans-serif; color: #ffd166; }
       .uh.neg { color: #e06767; }
+      .linea1 .sinft { flex: none; font: 700 12px system-ui, sans-serif; color: #7fd7ff; }
+      .linea1 .sinft.neg { color: #e06767; }
+      .linea1 .sinft::before { content: '· '; color: #ddd; font-weight: 400; }
       .linea2 { display: grid; grid-template-columns: 1fr 1fr; font-size: 11px; color: #4cd07d; margin-top: 1px; }
       .linea2.neg { color: #e06767; }
       .precios, .ganancia { font-size: 11px; color: #e6e6e6; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -176,31 +193,31 @@
       .vacio { padding: 12px; color: #ddd; }
     </style>
     <div class="panel">
-      <button class="toggle" title="Mostrar/ocultar">»</button>
+      <button class="toggle" data-i18n-title="toggleTitle">»</button>
       <div class="bonus">
-        <div class="bonus-titulo"><span>BONUS <button class="btn-info" title="Cómo verificar estos valores">i</button></span><button class="power" title="Prender / apagar la extensión">ON</button></div>
-        <label>Building level
+        <div class="bonus-titulo"><span>BONUS <button class="btn-info" data-i18n-title="infoTitle">i</button></span><span class="derecha"><button class="lang" data-i18n-title="langTitle">ES</button><button class="power" data-i18n-title="powerTitle">ON</button></span></div>
+        <label><span data-i18n="level">Building level</span>
           <span class="campo"><input type="number" step="1" min="1" data-k="level"> </span></label>
-        <label>Product quality
+        <label><span data-i18n="quality">Product quality</span>
           <span class="campo">Q<input type="number" step="1" min="0" max="12" data-k="quality"></span></label>
-        <label>Administration overhead
+        <label><span data-i18n="admin">Administration overhead</span>
           <span class="campo"><input type="number" step="0.01" data-k="admin">%</span></label>
-        <label>Production speed
+        <label><span data-i18n="prodSpeed">Production speed</span>
           <span class="campo"><input type="number" step="0.01" data-k="prodSpeed">%</span></label>
-        <label>Sales speed
+        <label><span data-i18n="salesSpeed">Sales speed</span>
           <span class="campo"><input type="number" step="0.01" data-k="salesSpeed">%</span></label>
-        <label>Transportation
+        <label><span data-i18n="transport">Transportation</span>
           <span class="campo"><select data-k2="transporte">
             <option value="100">100%</option><option value="50">50%</option><option value="0">0%</option>
           </select></span></label>
-        <label>Exchange fees (4%)
+        <label><span data-i18n="fees">Exchange fees (4%)</span>
           <span class="campo"><input type="checkbox" data-k2="fee"></span></label>
-        <label>Server (clima)
-          <span class="campo"><input type="text" class="fijo" readonly title="sellingSpeedMultiplier de /api/v2/weather/"></span></label>
+        <label><span data-i18n="server">Server (clima)</span>
+          <span class="campo"><input type="text" class="fijo" readonly data-i18n-title="serverTitle"></span></label>
       </div>
       <div class="tabs"></div>
       <div class="edificios"></div>
-      <div class="lista"><div class="vacio">Esperando precios…</div></div>
+      <div class="lista"><div class="vacio" data-i18n="waiting">Esperando precios…</div></div>
       <div class="dialogo" hidden></div>
     </div>`;
 
@@ -212,6 +229,7 @@
   const $inputs = root.querySelectorAll('.bonus input[data-k]');
   const $power = root.querySelector('.power');
   const $info = root.querySelector('.btn-info');
+  const $lang = root.querySelector('.lang');
   const $dialogo = root.querySelector('.dialogo');
   const $extra = root.querySelectorAll('.bonus [data-k2]');
   const $server = root.querySelector('.bonus input.fijo');
@@ -285,7 +303,9 @@
       const uh = unidadesHora(tienda.id, mod, estado.bonus.quality || 0, r.saturation, precio, estado.bonus.salesSpeed, nivel(), clima);
       if (!(uh > 0)) return null;
       const rlw = precio - sueldosHora / uh;     // Revenue less wages por unidad
-      return { hora: (rlw - costo) * uh, precio, uh, rlw, costo };
+      const workerHora = tienda.sueldo * nivel();                     // "Worker wages: $311/hour"
+      const adminHora = workerHora * (estado.bonus.admin || 0) / 100;
+      return { hora: (rlw - costo) * uh, precio, uh, rlw, costo, workerHora, adminHora };
     };
 
     // Precio de venta = el que propone el juego (Average price, redondeado como en la pantalla de venta).
@@ -379,7 +399,7 @@
     for (const [id, t] of Object.entries(TABS)) {
       const b = document.createElement('button');
       b.className = 'tab' + (estado.tab === id ? ' activa' : '');
-      b.textContent = t.label;
+      b.textContent = t.label();
       b.onclick = () => { estado.tab = id; cerrarDialogo(); guardar(); renderTodo(); };
       $tabs.appendChild(b);
     }
@@ -417,7 +437,18 @@
       renderEdificios();
       renderLista();
     };
-    todos.append(cb, document.createTextNode('All'));
+    todos.append(cb, document.createTextNode(T('all')));
+
+    if (estado.tab === 'produccion') {
+      const sel = document.createElement('select');
+      sel.className = 'orden';
+      sel.title = T('sortTitle');
+      sel.innerHTML = `<option value="hora">⇅ $/h</option><option value="exchange">⇅ ${T('sortExchange')}</option>`;
+      sel.value = estado.orden;
+      sel.onchange = () => { estado.orden = sel.value; guardar(); renderLista(); };
+      sel.addEventListener('keydown', e => e.stopPropagation());
+      $edificios.appendChild(sel);
+    }
     $edificios.appendChild(todos);
   }
 
@@ -431,7 +462,7 @@
   }
 
   function renderLista() {
-    if (!on()) { $lista.innerHTML = '<div class="vacio">Extensión apagada.</div>'; return; }
+    if (!on()) { $lista.innerHTML = `<div class="vacio">${T('off')}</div>`; return; }
     if (!ticker.size) return;
     const base = baseImagenes();
     const activos = new Set(estado.activos[estado.tab]);
@@ -445,13 +476,18 @@
       .filter(Boolean)
       .map(t => {
         const g = ganancia(t.kind);
-        return { t, nombre: nombreDesdeImagen(t.image), hora: g && Number.isFinite(g.hora) ? g.hora : -Infinity };
+        // Orden por el $/h amarillo que se ve en la fila
+        const v = !g ? NaN
+          : estado.tab !== 'produccion' ? g.hora
+          : estado.orden === 'exchange' ? g.hora                       // celeste: neto con fee y transporte
+          : (t.price - g.costoU) * g.uh;                               // amarillo
+        return { t, nombre: nombreDesdeImagen(t.image), hora: Number.isFinite(v) ? v : -Infinity };
       })
       // Más $/h arriba; los que no se pueden calcular, al final por nombre.
       .sort((a, b) => (b.hora === a.hora ? a.nombre.localeCompare(b.nombre) : b.hora - a.hora));
 
     if (!filas.length) {
-      $lista.innerHTML = '<div class="vacio">No hay edificios activos.</div>';
+      $lista.innerHTML = `<div class="vacio">${T('noBuildings')}</div>`;
       return;
     }
 
@@ -461,16 +497,33 @@
       fila.className = 'fila';
       const g0 = ganancia(t.kind);
       if (g0 && estado.tab === 'tienda') {
-        fila.title = `Costo del producto: ${fmt(Math.round(g0.costo * 100) / 100)} (${estado.fuente[t.kind] === 'producido' ? 'producido' : 'mercado'})\n` +
-          `Precio promedio retail: ${fmt(retail.get(t.kind).averagePrice)}\n` +
-          (g0.optimo ? `Precio óptimo: ${fmt(Math.round(g0.optimo.precio * 100) / 100)} → $/h ${fmt(Math.round(g0.optimo.hora))}\n` : '') +
-          `Revenue less wages: ${fmt(Math.round(g0.rlw * 100) / 100)} por unidad`;
+        fila.title = `Worker wages: $${fmt(Math.round(g0.workerHora))}/hour · Admin: $${fmt(Math.round(g0.adminHora * 100) / 100)}/hour\n` +
+          `${T('productCost')}: ${fmt(Math.round(g0.costo * 100) / 100)} (${estado.fuente[t.kind] === 'producido' ? T('srcProduced') : T('srcMarket')})\n` +
+          `${T('avgRetail')}: ${fmt(retail.get(t.kind).averagePrice)}\n` +
+          (g0.optimo ? `${T('optimal')}: ${fmt(Math.round(g0.optimo.precio * 100) / 100)} → $/h ${fmt(Math.round(g0.optimo.hora))}\n` : '') +
+          `${T('rlw')}: ${fmt(Math.round(g0.rlw * 100) / 100)} ${T('perUnit')}\n` +
+          resumenTienda(g0, T('hour'), 1) + '\n' +
+          resumenTienda(g0, T('day'), 24);
       } else if (g0) {
-        fila.title = `Insumos: ${fmt(Math.round(g0.insumos * 100) / 100)} por unidad\n` +
-          `Unit worker cost: ${fmt(Math.round(g0.workerU * 100) / 100)} · Unit admin cost: ${fmt(Math.round(g0.adminU * 100) / 100)}\n` +
-          `Costo de producción: ${fmt(Math.round(g0.costoU * 100) / 100)} por unidad · Transporte: ${fmt(Math.round(g0.transporte * 1000) / 1000)} por unidad\n` +
-          `Ganancia: ${fmt(Math.round(g0.porUnidad * 100) / 100)} por unidad` +
-          (modProduccion.get(t.kind) ? `\nBonus servidor: ${modProduccion.get(t.kind)}%` : '');
+        const r2 = n => fmt(Math.round(n * 100) / 100);
+        const feeU = t.price * comision();
+        // "Hora: $221 − Transporte 11,55 − Fee 34,1 (4%) = $176"
+        const resumen = (etiqueta, mult) => {
+          const base = (t.price - g0.costoU) * g0.uh * mult;
+          const tr = g0.transporte * g0.uh * mult;
+          const fe = feeU * g0.uh * mult;
+          return `${etiqueta}: $${r2(base)} − ${T('transportWord')} ${r2(tr)} − Fee ${r2(fe)} (${Math.round(comision() * 100)}%) = $${r2(base - tr - fe)}`;
+        };
+        fila.title =
+          `Worker wages: $${fmt(Math.round(g0.workerU * g0.uh))}/hour · Admin: $${r2(g0.adminU * g0.uh)}/hour\n` +
+          `${T('exchangePrice')}:   ${r2(t.price)}\n` +
+          `− ${T('inputs')}:          −${r2(g0.insumos)}\n` +
+          `− Worker:           −${r2(g0.workerU)}\n` +
+          `− Admin:            −${r2(g0.adminU)}\n` +
+          `= ${T('netProfit')}:    ${r2(t.price - g0.costoU)} ${T('perUnit')} × ${fmt(Math.round(g0.uh * 10) / 10)} u/h\n` +
+          resumen(T('hour'), 1) + '\n' +
+          resumen(T('day'), 24) +
+          (modProduccion.get(t.kind) ? `\n${T('serverBonus')}: ${modProduccion.get(t.kind)}%` : '');
       }
 
       const img = document.createElement('img');
@@ -481,18 +534,24 @@
       const flecha = t.is_up ? '<span class="up">▲</span>' : '<span class="down">▼</span>';
       const g = ganancia(t.kind);
       const precios = estado.tab === 'tienda'
-        ? `Compra: ${fmt(t.price)} ${flecha} · Venta: ${g ? fmt(Math.round(g.precio * 100) / 100) : '—'}`
-        : `Exchange: ${fmt(t.price)} ${flecha} · Costo: ${g ? fmt(Math.round(g.costoU * 100) / 100) : '—'}`;
+        ? `${T('buy')}: ${fmt(t.price)} ${flecha} · ${T('sell')}: ${g ? fmt(Math.round(g.precio * 100) / 100) : '—'}`
+        : `${T('exchange')}: ${fmt(t.price)} ${flecha} · ${T('cost')}: ${g ? fmt(Math.round(g.costoU * 100) / 100) : '—'}`;
       const uh = g ? `${fmt(Math.round(g.uh * 10) / 10)} u/h` : '';
-      const hora = g ? fmt(Math.round(g.hora)) : '—';
-      const dia = g ? fmt(Math.round(g.hora * 24)) : '—';
-      const neg = g && g.hora < 0 ? ' neg' : '';
+      // Producción, amarillo y $/día: precio − insumos − worker − admin (sin restar fee ni transporte), × u/h.
+      const valorHora = g ? (estado.tab === 'produccion' ? (t.price - g.costoU) * g.uh : g.hora) : 0;
+      const hora = g ? fmt(Math.round(valorHora)) : '—';
+      const dia = g ? fmt(Math.round(valorHora * 24)) : '—';
+      const neg = g && valorHora < 0 ? ' neg' : '';
+      // Producción, celeste: además resta fee y transporte = ganancia neta
+      const sinFT = g && estado.tab === 'produccion'
+        ? `<span class="sinft${g.hora < 0 ? ' neg' : ''}" title="${T('netTitle')}">${fmt(Math.round(g.hora))}</span>`
+        : '';
 
       const info = document.createElement('div');
       info.className = 'info';
       info.innerHTML = `
-        <div class="linea1"><span class="nombre"></span><span class="uh${neg}">${g ? '$/h: ' + hora : ''}</span></div>
-        <div class="linea2${neg}"><span>${uh || 'u/h: —'}</span><span>$/día: ${dia}</span></div>
+        <div class="linea1"><span class="nombre"></span><span class="uh${neg}">${g ? '$/h: ' + hora : ''}</span>${sinFT}</div>
+        <div class="linea2${neg}"><span>${uh || 'u/h: —'}</span><span>${T('perDay')}: ${dia}</span></div>
         <div class="precios">${precios}</div>`;
       info.querySelector('.nombre').textContent = usaProducido(t.kind) ? '🏭 ' + nombre : nombre;
 
@@ -504,6 +563,16 @@
       fila.appendChild(crearExtras(t.kind, base));
       $lista.appendChild(fila);
     }
+  }
+
+  // "Hora: Ventas $886 − Producto $336 − Worker wages $311 − Admin $18,29 = $220"
+  function resumenTienda(g, etiqueta, mult) {
+    const r2 = n => fmt(Math.round(n * 100) / 100);
+    const ventas = g.precio * g.uh * mult;
+    const producto = g.costo * g.uh * mult;
+    const worker = g.workerHora * mult;
+    const admin = g.adminHora * mult;
+    return `${etiqueta}: ${T('sales')} $${r2(ventas)} − ${T('product')} $${r2(producto)} − Worker wages $${r2(worker)} − Admin $${r2(admin)} = $${r2(ventas - producto - worker - admin)}`;
   }
 
   // ¿El cálculo de este producto usa algo producido por vos?
@@ -525,7 +594,7 @@
     if (estado.tab === 'tienda') items.push({ k: kind, q: null });
     if (rc) for (const [k, q] of Object.entries(rc.de)) items.push({ k: Number(k), q });
     if (!items.length) {
-      cont.insertAdjacentHTML('beforeend', '<span class="vacio-ex">Sin insumos</span>');
+      cont.insertAdjacentHTML('beforeend', `<span class="vacio-ex">${T('noInputs')}</span>`);
     }
     let costos = null;
     if (estado.tab === 'produccion') {
@@ -533,8 +602,8 @@
       if (g) {
         const c = document.createElement('span');
         c.className = 'costos';
-        c.title = `Transporte total por hora: ${fmt(Math.round(g.transporte * 1000) / 1000)} por unidad × ${fmt(Math.round(g.uh * 10) / 10)} u/h`;
-        c.textContent = `Transp: ${fmt(Math.round(g.transporte * g.uh * 100) / 100)}/h`;
+        c.title = T('transpTitle', { u: fmt(Math.round(g.transporte * 1000) / 1000), uh: fmt(Math.round(g.uh * 10) / 10) });
+        c.textContent = `${T('transpShort')}: ${fmt(Math.round(g.transporte * g.uh * 100) / 100)}/h`;
         costos = c;
       }
     }
@@ -546,8 +615,8 @@
       const lab = document.createElement('label');
       lab.className = 'extra' + (cp == null ? ' na' : '');
       lab.title = `${it.q != null ? fmt(it.q) + ' × ' : ''}${nombreK}\n` +
-        `Mercado: ${t ? fmt(t.price) : '—'}\nProducido: ${cp != null ? fmt(Math.round(cp * 100) / 100) : '—'}\n` +
-        (cp == null ? '(no se puede producir)' : 'Marcado = usar costo producido');
+        `${T('market')}: ${t ? fmt(t.price) : '—'}\n${T('produced')}: ${cp != null ? fmt(Math.round(cp * 100) / 100) : '—'}\n` +
+        (cp == null ? T('cantProduce') : T('checkedProduced'));
       const img = document.createElement('img');
       const imgSrc = t ? t.image : (SIMCO_RECETAS[it.k] && SIMCO_RECETAS[it.k].img);
       if (imgSrc) img.src = base + imgSrc;
@@ -570,43 +639,32 @@
     return cont;
   }
   function hace(t) {
-    if (!t) return 'todavía no';
+    if (!t) return T('notYet');
     const min = Math.round((Date.now() - t) / 60000);
-    return min < 1 ? 'recién' : `hace ${min} min`;
+    return min < 1 ? T('justNow') : T('ago', { min });
   }
 
   function abrirInfo() {
     dialogoKind = null;
     const nombresEconomia = { 0: '0', 1: '1', 2: '2' };
     $dialogo.innerHTML = `
-      <div class="titulo"><span>¿Cómo verifico los BONUS?</span><button class="cerrar" title="Cerrar">✕</button></div>
+      <div class="titulo"><span>${T('infoHeader')}</span><button class="cerrar" title="${T('close')}">✕</button></div>
       <dl>
-        <dt>Building level</dt>
-        <dd>El nivel de tu tienda o fábrica. Lo ves al abrir el edificio en tu mapa.</dd>
-        <dt>Product quality</dt>
-        <dd>La calidad (Q) del producto que vendés. Solo cuenta en la tab Tienda.</dd>
-        <dt>Administration overhead</dt>
-        <dd>En el juego: Encyclopedia → un producto → <b>Sales calculator</b> o <b>Production calculator</b>, fila "Administration overhead". Sube con la cantidad de edificios.</dd>
-        <dt>Production speed</dt>
-        <dd>Encyclopedia → producto → <b>Production calculator</b>, fila "Production speed bonus". Los bonus del servidor por producto (por ejemplo Cows +25%) se suman solos.</dd>
-        <dt>Sales speed</dt>
-        <dd>Encyclopedia → producto → <b>Sales calculator</b>, fila "Sales speed bonus". Incluye el bonus por nivel de empresa, el del CMO y el de recreación.</dd>
-        <dt>Transportation</dt>
-        <dd>100% si vendés en el Exchange, 50% con contratos y 0% si el producto es para uso propio.</dd>
-        <dt>Exchange fees (4%)</dt>
-        <dd>La comisión que paga el que vende en el Exchange. Apagala si vendés por contrato.</dd>
-        <dt>Server (clima)</dt>
-        <dd>Se lee solo del juego. Solo afecta a los productos de temporada de verano.</dd>
+        <dt>${T('level')}</dt><dd>${T('infoLevel')}</dd>
+        <dt>${T('quality')}</dt><dd>${T('infoQuality')}</dd>
+        <dt>${T('admin')}</dt><dd>${T('infoAdmin')}</dd>
+        <dt>${T('prodSpeed')}</dt><dd>${T('infoProd')}</dd>
+        <dt>${T('salesSpeed')}</dt><dd>${T('infoSales')}</dd>
+        <dt>${T('transport')}</dt><dd>${T('infoTransport')}</dd>
+        <dt>${T('fees')}</dt><dd>${T('infoFees')}</dd>
+        <dt>${T('server')}</dt><dd>${T('infoServer')}</dd>
       </dl>
+      <div class="estado">${T('infoTest')}</div>
       <div class="estado">
-        <b>Prueba rápida:</b> abrí el Sales calculator de un producto, poné los mismos valores que acá y el mismo precio de venta.
-        Las "Units sold an hour" y el "Revenue less wages per unit" tienen que coincidir con el tooltip de la fila.
-      </div>
-      <div class="estado">
-        Estado de la economía: <b>${nombresEconomia[estado.economia] ?? estado.economia}</b><br>
-        Precios del Exchange: ${hace(ultimoTicker)}<br>
-        Info de retail: ${hace(retailCargado)}<br>
-        Modificadores de producción: ${modProduccion.size} vigentes
+        ${T('infoEconomy')}: <b>${nombresEconomia[estado.economia] ?? estado.economia}</b><br>
+        ${T('infoPrices')}: ${hace(ultimoTicker)}<br>
+        ${T('infoRetail')}: ${hace(retailCargado)}<br>
+        ${T('infoMods', { n: modProduccion.size })}
       </div>`;
     $dialogo.querySelector('.cerrar').onclick = cerrarDialogo;
     $dialogo.hidden = false;
@@ -631,7 +689,26 @@
     console.log('[SimCo Helper]', on() ? 'Encendido' : 'Apagado');
   };
 
+  function aplicarIdioma() {
+    SIMCO_LANG = estado.idioma;
+    window.__simcoHelperLang = estado.idioma;          // lo lee content.js
+    root.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = T(el.dataset.i18n); });
+    root.querySelectorAll('[data-i18n-title]').forEach(el => { el.title = T(el.dataset.i18nTitle); });
+    $lang.textContent = estado.idioma.toUpperCase();
+    const badge = document.getElementById('simco-helper-badge');
+    if (badge) badge.textContent = T('badge');
+  }
+
+  $lang.onclick = () => {
+    estado.idioma = estado.idioma === 'es' ? 'en' : 'es';
+    guardar();
+    const infoAbierto = !$dialogo.hidden;
+    renderTodo();
+    if (infoAbierto) abrirInfo();
+  };
+
   function renderTodo() {
+    aplicarIdioma();
     renderPower();
     renderTabs();
     renderBonus();
@@ -787,6 +864,8 @@
       if (typeof g.economia === 'number') estado.economia = g.economia;
       if (typeof g.encendido === 'boolean') estado.encendido = g.encendido;
       if (g.fuente && typeof g.fuente === 'object') estado.fuente = g.fuente;
+      if (g.idioma === 'es' || g.idioma === 'en') estado.idioma = g.idioma;
+      if (g.orden === 'hora' || g.orden === 'exchange') estado.orden = g.orden;
       if (g.bonus) Object.assign(estado.bonus, g.bonus);
       if (typeof g.server === 'number') estado.server = g.server;
     }

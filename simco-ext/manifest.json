@@ -19,7 +19,7 @@
     },
     {
       "matches": ["https://www.simcompanies.com/*"],
-      "js": ["stores.js", "panel.js", "content.js"],
+      "js": ["i18n.js", "stores.js", "panel.js", "content.js"],
       "run_at": "document_idle"
     }
   ]

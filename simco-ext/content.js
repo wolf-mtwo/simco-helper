@@ -13,7 +13,7 @@ function mostrarBadge() {
   if (document.getElementById(BADGE_ID)) return;
   const badge = document.createElement('div');
   badge.id = BADGE_ID;
-  badge.textContent = '🏭 SimCo Helper: estás en Landscape';
+  badge.textContent = typeof T === 'function' ? T('badge') : '🏭 SimCo Helper: estás en Landscape';
   Object.assign(badge.style, {
     position: 'fixed',
     bottom: '16px',
@@ -35,7 +35,10 @@ function ocultarBadge() {
 }
 
 function revisar() {
-  if (window.__simcoHelperOn === false) { ocultarBadge(); enLandscape = null; return; }
+  if (window.__simcoHelperOn === false) {
+    if (enLandscape !== null) chrome.runtime.sendMessage({ enLandscape: false }).catch(() => {});
+    ocultarBadge(); enLandscape = null; return;
+  }
   const ahora = esLandscape();
   if (ahora === enLandscape) return;
   enLandscape = ahora;
