@@ -1,41 +1,190 @@
-# SimCo Helper – Documentación del modelo de cálculo
+# SimCo Helper – Documentación
 
-Las dos tabs del panel (Tienda y Producción) calculan las ganancias con datos sacados del código del juego. Fue probado en una simulación con los precios del 15/11/2026, no dentro de Chrome.
+Extensión de Chrome (Manifest V3) para **Sim Companies**. Agrega un panel a la derecha del juego que calcula cuánto deja cada producto **por hora y por día**, tanto para venderlo en tus tiendas como para fabricarlo y venderlo en el Exchange.
 
-## ¿De dónde salen las constantes?
+- Reino: **Magnates** (`realm = 0`).
+- Estado al 16/11/2026: funcionando en Chrome. Los números se validaron contra el Sales calculator y el Production calculator del juego (diferencias de 0–2%).
+- La extensión **solo lee**: no compra, no vende y no toca nada de tu compañía.
 
-No están en el DOM. Están escritas dentro del código del juego (`index-Bfx9ZisV.js` y `GamePages-*.js`), así que no hay que capturarlas: están copiadas directo en `stores.js`.
+---
 
+## 1. Instalación
+
+1. Abrí `chrome://extensions`.
+2. Activá el **Modo desarrollador**.
+3. Tocá **Cargar descomprimida** y elegí la carpeta `simco-ext`.
+
+Cada vez que cambia el código: tocá ↻ en la tarjeta de SimCo Helper y recargá el juego con **F5**.
+
+---
+
+## 2. Archivos
+
+| Archivo | Qué hace |
+|---|---|
+| `manifest.json` | Configuración de la extensión: permisos (`storage`), íconos y qué scripts se cargan. |
+| `hook.js` | Corre **dentro de la página** (`world: MAIN`) antes que el juego. Envuelve `fetch` y `XMLHttpRequest` y copia las respuestas de `/api/` sin modificarlas. Las pasa a la extensión como texto JSON con el evento `simco-helper-response`. |
+| `i18n.js` | Textos en español e inglés. Función `T('clave', { variable })`. |
+| `stores.js` | Datos sacados del código del juego: constantes, tiendas, fábricas, recetas y modelo de retail (ver sección 5). |
+| `panel.js` | El panel: interfaz, cálculos, pedidos propios a la API y guardado de la configuración. |
+| `content.js` | Cartel verde "estás en Landscape", log de las respuestas en la consola y aviso de "listo" para que `hook.js` entregue lo que capturó antes. |
+| `background.js` | Pone **ON** sobre el ícono de la extensión cuando estás en Landscape. |
+| `endpoints.js` | **No se carga.** Catálogo de endpoints del juego encontrados, con ejemplos de pedido y respuesta. Incluye el de compra (`market-order/take`), que **no está conectado**. |
+| `icons/` | Íconos de 16, 32, 48 y 128 px y el `icon.svg` original. |
+| `DOCUMENTACION.md` | Este archivo. |
+
+Orden de carga (en `manifest.json`): `hook.js` al inicio de la página; después `i18n.js` → `stores.js` → `panel.js` → `content.js`.
+
+---
+
+## 3. El panel
+
+Panel fijo a la derecha, de **250 px** de ancho, a **20 px** del borde (para no tapar el scroll de la página), con fondo oscuro al 60% de opacidad. Se esconde con la pestaña **»**.
+
+### 3.1 Barra de arriba
+- **ⓘ** (al lado de BONUS): ventana con dónde verificar cada valor en el juego, una prueba rápida contra el Sales calculator y el estado de los datos (estado de la economía, hace cuánto llegaron los precios, la info de retail y los modificadores de producción).
+- **ES / EN**: cambia el idioma de todo el panel.
+- **ON / OFF**: con OFF la extensión **no hace nada**: no pide nada al servidor, `hook.js` deja de copiar respuestas, no escribe en la consola y desaparecen el cartel de Landscape y el "ON" del ícono. Solo queda el panel con el botón para volver a prenderla.
+
+### 3.2 BONUS (editables, se guardan)
+| Campo | Por defecto | Uso |
+|---|---|---|
+| Building level | 1 | Nivel de la tienda o fábrica. Multiplica unidades/h y sueldos. |
+| Product quality | Q0 | Calidad del producto vendido (solo tab Tienda). |
+| Administration overhead | 5,88% | Se suma a los sueldos. |
+| Production speed | 0% | Bonus de velocidad de producción. |
+| Sales speed | 2% | Bonus de velocidad de venta (nivel de empresa, CMO, recreación). |
+| Transportation | 100% | 100% Exchange, 50% contratos, 0% uso propio. |
+| Exchange fees (4%) | sí | Comisión que paga el vendedor en el Exchange. |
+| Server (clima) | — | **Solo lectura.** `sellingSpeedMultiplier` del clima. Solo afecta a los productos de verano. |
+
+### 3.3 Tabs, filtros y orden
+- **Tienda / Producción**.
+- **Íconos de edificios**: prenden o apagan los productos de cada tienda o fábrica. Checkbox **All** para todos. Cada tab recuerda su selección.
+- **Orden**: por `$/h` de mayor a menor. En Producción hay un selector: **⇅ $/h** (amarillo) o **⇅ $/h Exchange** (celeste). Los productos que no se pueden calcular van al final.
+
+### 3.4 Filas (75 px)
+**Tienda**
+```
+Gloves                         $/h: 193
+16,2 u/h              $/día: 4.643
+Compra: 20,75 ▼ · Venta: 54,7
+[ícono ☐] | [insumo ☐] [insumo ☐]
+```
+- **Venta** = el precio que propone el juego (*Average price*, redondeado a 1 decimal).
+- **$/h** = ganancia neta a ese precio: ventas − costo del producto − sueldos − admin.
+
+**Producción**
+```
+Leather                 $/h: 221 · 176
+29,4 u/h              $/día: 5.313
+Exchange: 29 ▲ · Costo: 21,47
+[insumo ☐]                 Transp: 11,55/h
+```
+- **Amarillo** = (precio − insumos − worker − admin) × u/h. **No** resta fee ni transporte.
+- **Celeste** = ganancia neta: también resta fee y transporte.
+- **$/día** = amarillo × 24.
+- **Costo** = costo de producir 1 unidad (insumos + worker + admin).
+- **Transp** = transporte total por hora.
+
+**Tira de abajo**: ícono de cada insumo (y del producto mismo en Tienda) con un checkbox **Producido**. Marcado, el cálculo usa el costo de fabricarlo vos en vez del precio de mercado. La elección vale para todos los productos que usen ese insumo, y las filas que la usan llevan 🏭 delante del nombre. Gris = no se puede producir.
+
+### 3.5 Hover (tooltip)
+**Tienda**: Worker wages y Admin por hora, costo del producto (mercado o producido), precio promedio retail, precio óptimo (el que deja más $/h, solo de referencia), Revenue less wages por unidad y:
+```
+Hora: Ventas $841 − Producto $319 − Worker wages $310,5 − Admin $18,26 = $193
+Día:  Ventas $20.193 − Producto $7.660 − Worker wages $7.452 − Admin $438 = $4.643
+```
+**Producción**: Worker wages y Admin por hora, desglose por unidad (precio, insumos, worker, admin = ganancia) y:
+```
+Hora: $221,37 − Transporte 11,55 − Fee 34,1 (4%) = $175,71
+Día:  $5.313 − Transporte 277 − Fee 818 (4%) = $4.217
+```
+Ojo: el fee es el 4% **del precio de venta**, no de la ganancia. En productos caros con poco margen (oro, autos) se come casi todo.
+
+---
+
+## 4. Datos y pedidos al servidor
+
+| Endpoint | Para qué | ¿Lo pide la extensión? |
+|---|---|---|
+| `/api/v3/market-ticker/0/` | Precios del Exchange (y transporte = kind 13) | Solo si el juego no lo pidió en los últimos 5 min |
+| `/api/v4/0/resources-retail-info/` | `saturation` y `averagePrice` de retail | Como mucho 1 vez por hora, con caché |
+| `/api/v2/production-modifiers/0/` | Bonus de producción del servidor por producto | Como mucho 1 vez por hora |
+| `/api/v2/weather/0/` | `sellingSpeedMultiplier` | No, lo toma cuando lo pide el juego |
+
+Además lee el `economyState` (0, 1 o 2) de cualquier respuesta del juego que lo traiga. Si no aparece, usa **2**.
+
+Se guarda en `chrome.storage.local`:
+- `simcoHelper`: tab, panel abierto, edificios activos, bonus, clima, estado de la economía, ON/OFF, costos "producido", idioma y orden.
+- `simcoRetail`: caché de la info de retail.
+
+---
+
+## 5. Modelo de cálculo
+
+Las constantes **no están en el DOM**: están escritas dentro del código del juego y están copiadas en `stores.js`.
+
+### 5.1 Constantes
 | Constante | Valor | Uso |
 |---|---|---|
 | `jRe` (`SIMCO_C.RETAIL_K`) | `370` | Factor base del modelo de retail. Calibrado antes con datos propios: 370,14 |
 | `GRe` (`SIMCO_C.RETAIL_K_TIENDA`) | `{ B: 2.28 }` | Multiplicador por tienda. Solo afecta a la Sales Office (`B`) |
 | `RETAIL_MODELING_QUALITY_WEIGHT` | `0.3` | Peso de la calidad en la velocidad de venta |
-| `AVERAGE_SALARY` | `345` | Sueldo base. Sueldo de un edificio = 345 × `salaryModifier` |
+| `AVERAGE_SALARY` | `345` | Sueldo de un edificio = 345 × `salaryModifier` (Fashion Store: $310,5/h) |
 | `SALARY_MID` | `{ 0: 655, 1: 700, 2: 745 }` | Según el estado de la economía. Afecta a las unidades/h de producción |
 | Comisión del Exchange | `4%` | Se puede apagar desde el panel |
 
-Además, `stores.js` contiene:
+Tablas en `stores.js`:
+- **`SIMCO_STORES`**: qué vende cada tienda (tabla `SALES` del juego) y su sueldo.
+- **`SIMCO_FACTORIES`**: qué fabrica cada edificio y su sueldo.
+- **`SIMCO_RECETAS`**: los 151 recursos: edificio, unidades/h base, insumos, transporte y temporada.
+- **`SIMCO_RETAIL_MODELO`**: modelo de retail de cada producto por estado de la economía (tabla `pUt`).
 
-- **`SIMCO_STORES`:** la tabla oficial de qué vende cada tienda (tabla `SALES` del juego). Ya no queda nada armado de memoria.
-- **`SIMCO_FACTORIES`:** qué fabrica cada edificio (`producedAt` de cada recurso).
-- **`SIMCO_RECETAS`:** la receta de los 151 recursos: en qué edificio se hacen, cuántas unidades por hora salen (`producedPerHourRaw`), qué insumos llevan (`producedFrom`) y cuánto transporte usan.
-- **`salaryModifier` de cada edificio:** sueldo = 345 × modificador. Por ejemplo, la Fashion Store da $310,5/h.
-- **`SIMCO_RETAIL_MODELO`:** el modelo de retail de cada producto (tabla `pUt` del juego), por estado de la economía.
+### 5.2 De qué archivo sale cada cosa
+Archivos del juego (versión del 15/11/2026). **Los nombres cambian cuando el juego se actualiza.**
+- `https://www.simcompanies.com/static/bundle/assets/index-Bfx9ZisV.js`
+- `https://www.simcompanies.com/static/bundle/assets/GamePages-Dabhu5X5.js`
 
-## Estado de la economía
+Las líneas son del archivo formateado con `{}` (Pretty print) en DevTools.
 
-Es lo único que cambia mientras se juega (0, 1 o 2). El juego lo guarda en memoria (`user.temporals.economyState`), no en el DOM.
+**`index-Bfx9ZisV.js`**
+| Línea | Variable del juego | Qué es | En la extensión |
+|---|---|---|---|
+| 54294 | `vIr = 370` (exportado `ci` → `jRe`) | Factor base de retail | `SIMCO_C.RETAIL_K` |
+| 54400 | `RIr = { B: 2.28 }` (exportado `cj` → `GRe`) | Multiplicador por tienda | `SIMCO_C.RETAIL_K_TIENDA` |
+| 54295 | `Y0` | Configuración de los reinos (`exchangeFee: .04`) | `SIMCO_C.EXCHANGE_FEE` |
+| 67394 | `dHe = 345` | `AVERAGE_SALARY` | `SIMCO_C.AVERAGE_SALARY` |
+| 67395 | `gHe` | `SALARY_MID` | `SIMCO_C.SALARY_MID` |
+| 67401 | `pHe` | `SALES`: qué vende cada tienda | `SIMCO_STORES` |
+| 67418 | `yHe = .3` | `RETAIL_MODELING_QUALITY_WEIGHT` | `SIMCO_C.QUALITY_WEIGHT` |
+| 67426 | `s1e` (alias `tu`) | Objeto con las constantes de arriba | `SIMCO_C` |
+| 64010 | `aHe` (alias `Rt`) | Los 151 recursos | `SIMCO_RECETAS`, `SIMCO_FACTORIES` |
+| 71740 | `d$e` (alias `ys` / `Fr`) | Edificios con su `salaryModifier` | `sueldo` |
+| 52906 | `zr` | Letra de cada edificio (`H` = Fashion Store, `T` = Fashion Factory…) | `id` y `name` |
+| 72040 | `s9r` | Sueldo = `AVERAGE_SALARY × salaryModifier` | `sueldo` |
+| 72052 | `o9r` | Unidades/h de producción | `unidadesHoraProduccion()` |
+| 70532 | `a9r` | En qué tienda se vende un producto | `calcularTienda()` |
+| 141484 | `export { … vIr as ci, RIr as cj … }` | Para seguir los alias | — |
 
-- Por defecto la extensión usa **2**, que es el que encaja con los datos reales: las Sneakers dan 169,04 u/h.
-- `panel.js` revisa cada respuesta de la API. Si alguna trae `economyState`, lo toma de ahí y lo guarda.
+**`GamePages-Dabhu5X5.js`**
+| Línea | Función / variable | Qué es | En la extensión |
+|---|---|---|---|
+| 9 | `import { … ci as jRe, cj as GRe, cl as ti, cm as Fr, cD as K0 … }` | Trae las constantes de index | — |
+| 3899 | `AM` | Sueldo de la tienda | `tienda.sueldo` |
+| 3905 | `TM` | Unidades vendidas por hora | `unidadesHora()` |
+| 3909 | `NS` | Nivel, bonus de ventas y clima | `unidadesHora()` |
+| 3918 | `Upt` | Modelo de retail | `unidadesHora()` |
+| 3945 | `Vpt` | Paso final del modelo | `unidadesHora()` |
+| 81213 | `pUt` | Tabla del modelo de retail | `SIMCO_RETAIL_MODELO` |
+| 81219 | `Cb` | Elige el modelo según la economía y la calidad | `calcularTienda()` |
+| 81252 | `bUt` | Componente del Sales calculator | `calcularTienda()` |
 
-## Fórmulas
+**Para actualizar si el juego cambia:** en DevTools → Sources → Ctrl+Shift+F, buscá `RETAIL_MODELING_QUALITY_WEIGHT`, `AVERAGE_SALARY` o `Units sold an hour` y seguí las funciones de esta tabla.
 
-### Tienda (copiada del Sales calculator del juego: `TM` / `NS` / `Upt` / `Vpt`)
+### 5.3 Fórmulas
 
-Datos de entrada: el modelo del producto (`SIMCO_RETAIL_MODELO`), `saturation` y `averagePrice` (de `/api/v4/{realm}/resources-retail-info/`), el precio de venta, la calidad, el nivel y el bonus de ventas.
-
+**Tienda** (copiada del Sales calculator: `TM` / `NS` / `Upt` / `Vpt`)
 ```
 K  = 370 × (GRe[tienda] || 1)
 u  = clamp(2 − saturación, 0, 2)
@@ -48,38 +197,54 @@ U  = (100 × (precio − modeledProductionCostPerUnit) × 3600 − modeledStoreW
 seg = U / nivel × (1 − bonusVentas/100)      (÷ clima, solo productos de verano)
 unidades/h = 100 × 3600 / seg
 
-Revenue less wages/u = precio − sueldo × nivel × (1 + admin) / unidades/h
-$/h = (Revenue less wages/u − costo del producto) × unidades/h
+precio de venta       = averagePrice redondeado a 1 decimal (igual que el juego)
+Revenue less wages/u  = precio − sueldo × nivel × (1 + admin) / unidades/h
+$/h                   = (Revenue less wages/u − costo del producto) × unidades/h
 ```
+El **precio óptimo** del tooltip se busca probando entre el 30% y el 250% del `averagePrice`.
 
-El panel prueba precios entre el 30% y el 250% del `averagePrice` y muestra el que deja más $/h.
-
-### Producción
-
+**Producción** (`o9r`)
 ```
 unidades/h = producedPerHourRaw × (1 + modificador del servidor) × (345 / SALARY_MID)^salaryModifier
              ÷ (1 − bonus de producción) × nivel
-ganancia/u = precio × (1 − comisión) − transporte − insumos − sueldo × nivel × (1 + admin) / unidades/h
+worker/u   = sueldo × nivel / unidades/h            ("Unit worker cost")
+admin/u    = worker/u × admin%                      ("Unit admin cost")
+costo/u    = insumos + worker/u + admin/u
 transporte = precio de Transport (kind 13) × unidades de transporte × (100% | 50% | 0%)
+fee/u      = precio × 4%
+amarillo   = (precio − costo/u) × unidades/h
+celeste    = (precio − fee/u − transporte − costo/u) × unidades/h
 ```
 
-- El modificador del servidor sale de `/api/v2/production-modifiers/{realm}/`.
-- El bonus de producción se aplica como `÷ (1 − bonus)`, según una función del juego que no está confirmada del todo.
+**Costo "producido"**: insumos (cada uno según su propia elección) + worker + admin, sin fee ni transporte. Es en cadena, con protección contra ciclos.
 
-### Costo "producido"
+### 5.4 Validación
+| Prueba | Juego | Panel |
+|---|---|---|
+| Gloves, Sales calculator (Q0, nivel 1, 2%, admin 5,88%) a $54,69 | 15,39 u/h · $33,32 | 15,39 u/h · $33,33 |
+| Leather, Production calculator (nivel 1) | 29,40 u/h · worker $4,69 · admin $0,28 | igual |
+| Sneakers en tienda nivel 2 a $34,8 | 50,84 u/h | 51,02 u/h |
+| Stiletto en tienda nivel 2 a $62,1 | 37,05 u/h | 37,69 u/h |
 
-Si un insumo o producto está marcado como **Producido** en el diálogo de la fila, su costo es:
+---
 
+## 6. Pendientes e ideas
+
+- **Costo "Stock"**: el "Profit per unit" de la pantalla de venta del juego usa lo que **realmente** te costó tu stock (`/api/v3/resources/{companyId}/`). El panel usa precio de mercado o costo producido, por eso los $/h no son idénticos. Falta una tercera opción "Stock" (requiere leer tu inventario).
+- **Productos de temporada**: aparecen arriba de todo (Icecream, Tree, Navidad…) aunque estén fuera de temporada. Ocultarlos o marcarlos.
+- **Capacidad**: "producido" no revisa si tenés edificios suficientes (ej.: 139 Gloves/h piden ~70 Leather/h, y un Ranch nivel 2 da ~59/h).
+- **Restaurant**: usa otro modelo de venta; se lista sin ganancias.
+- **Productos con modelo por calidad** (Tree): no soportados en Tienda.
+- **Production speed**: se aplica como `÷ (1 − bonus)`, sin confirmar del todo.
+- **Admin overhead / Sales speed**: se cargan a mano; se podrían leer de la API.
+- **Compra desde el panel** (`market-order/take`, en `endpoints.js`): sin conectar a propósito. Si se conecta, que sea un botón por compra, nunca automático (automatizar puede ir contra las reglas del juego).
+
+---
+
+## 7. Historial (git)
 ```
-insumos (cada uno según su propia elección) + sueldo × (1 + admin) / unidades/h por nivel
+docs: add README
+feat: add simco-ext browser extension
+feat: use game average price for retail and show unit production costs
+feat: add ES/EN language toggle, production sort options and extension icons
 ```
-
-No suma comisión ni transporte. El cálculo es en cadena y tiene protección contra ciclos. No revisa si alcanza la capacidad de los edificios.
-
-## Endpoints usados
-
-Ver `endpoints.js`. Los que la extensión pide sola (como mucho, 1 vez por hora, y solo si el juego no los pidió antes):
-
-- `/api/v3/market-ticker/{realm}/`: precios del Exchange.
-- `/api/v4/{realm}/resources-retail-info/`: saturación y precio promedio de retail (con caché).
-- `/api/v2/production-modifiers/{realm}/`: bonus de producción del servidor.
