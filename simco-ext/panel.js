@@ -7,6 +7,7 @@
   const ANCHO = 250;
   const FALLBACK_BASE = 'https://www.simcompanies.com/static/';
   const ticker = new Map(); // kind -> { price, is_up, image }
+  const almacen = new Map(); // kind -> cantidad total en el almacén (todas las calidades)
   const retail = new Map(); // kind -> { saturation, averagePrice } (de resources-retail-info)
 
   const TABS = {
@@ -28,6 +29,8 @@
     encendido: true,
     fuente: {}, // kind -> 'producido' (si no está, se usa el precio del mercado)
     idioma: 'es',
+    secciones: { contacto: false, bonus: false, almacen: false },  // desplegables abiertos/cerrados
+    feeV: 2,          // versión de la migración del fee (ver arranque)
     orden: 'hora'   // Producción: 'hora' = $/h amarillo · 'exchange' = $/h celeste (con fee y transporte)
   };
   const on = () => estado.encendido;
@@ -78,6 +81,24 @@
         background: #1f8f4e; color: #fff;
       }
       .power.off { background: #7a2b2b; }
+      .ext-nombre { font-weight: 700; letter-spacing: .04em; color: #fff; }
+      .bonus-drop { display: flex; align-items: center; }
+      .bonus-toggle {
+        background: transparent; border: 0; padding: 2px 0; color: #ddd; cursor: pointer;
+        font: 600 10px system-ui, sans-serif; letter-spacing: .08em; text-shadow: inherit;
+      }
+      .bonus-toggle .flecha { display: inline-block; width: 10px; }
+      .sec-campos { margin: 2px 0 4px; }
+      .sec-campos[hidden] { display: none; }
+      .contacto-campos a { display: block; color: #7fd7ff; font-size: 11px; text-decoration: none; padding: 1px 0; }
+      .contacto-campos a:hover { text-decoration: underline; }
+      .almacen-lista { max-height: 160px; overflow-y: auto; }
+      .alm-fila { display: flex; align-items: center; gap: 5px; font-size: 11px; padding: 1px 0; }
+      .alm-fila img { width: 16px; height: 16px; object-fit: contain; flex: none; }
+      .alm-fila .n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .alm-fila .p { flex: none; color: #ffd166; font-weight: 700; }
+      .alm-fila .p small { color: #7fd7ff; font-weight: 400; font-size: 11px; }
+      .almacen-lista .vacio-ex { font-size: 11px; color: #ccc; }
       .bonus-titulo .derecha { display: inline-flex; gap: 4px; }
       .lang {
         font: 700 10px system-ui, sans-serif; padding: 2px 6px; border-radius: 10px;
@@ -93,7 +114,7 @@
       .dialogo dt { font-weight: 700; margin-top: 6px; }
       .dialogo dd { margin: 1px 0 0; color: #ccc; font-size: 11px; line-height: 1.35; }
       .dialogo .estado { margin-top: 8px; padding: 6px; border-radius: 6px; background: transparent; font-size: 11px; line-height: 1.5; }
-      .panel.apagado .bonus label, .panel.apagado .tabs, .panel.apagado .edificios { opacity: .35; pointer-events: none; }
+      .panel.apagado .bonus-campos label, .panel.apagado .tabs, .panel.apagado .edificios { opacity: .35; pointer-events: none; }
       .todos {
         display: flex; align-items: center; gap: 3px; margin-left: auto;
         font-size: 11px; cursor: pointer; user-select: none;
@@ -114,7 +135,7 @@
       .fila:hover { background: transparent; }
       .dialogo {
         position: absolute; left: 6px; right: 6px; top: 60px; z-index: 5;
-        background: transparent; border: 1px solid rgba(255,255,255,.25);
+        background: #000; border: 1px solid rgba(255,255,255,.25);
         border-radius: 8px; padding: 8px; text-shadow: 0 0 3px #000, 0 0 2px #000; font-size: 12px;
         max-height: 70vh; overflow-y: auto;
       }
@@ -191,13 +212,29 @@
       .precios, .ganancia { font-size: 11px; color: #e6e6e6; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .up { color: #4cd07d; } .down { color: #e06767; }
       .vacio { padding: 12px; color: #ddd; }
+      .tip {
+        position: fixed; z-index: 2147483647; pointer-events: none; max-width: 320px;
+        background: #000; color: #fff; border: 1px solid rgba(255,255,255,.25); border-radius: 6px;
+        padding: 6px 8px; font: 12px/1.4 system-ui, sans-serif; text-shadow: none; white-space: pre-line;
+        box-shadow: 0 2px 8px rgba(0,0,0,.6);
+      }
     </style>
+    <div class="tip" hidden></div>
     <div class="panel">
       <button class="toggle" data-i18n-title="toggleTitle">»</button>
       <div class="bonus">
-        <div class="bonus-titulo"><span>BONUS <button class="btn-info" data-i18n-title="infoTitle">i</button></span><span class="derecha"><button class="lang" data-i18n-title="langTitle">ES</button><button class="power" data-i18n-title="powerTitle">ON</button></span></div>
-        <label><span data-i18n="level">Building level</span>
-          <span class="campo"><input type="number" step="1" min="1" data-k="level"> </span></label>
+        <div class="bonus-titulo"><span class="ext-nombre"></span><span class="derecha"><button class="lang" data-i18n-title="langTitle">ES</button><button class="power" data-i18n-title="powerTitle">ON</button></span></div>
+        <div class="bonus-drop"><button class="bonus-toggle sec-toggle" data-sec="contacto"><span class="flecha">▸</span> <span data-i18n="contact">CONTACT</span></button></div>
+        <div class="sec-campos contacto-campos">
+          <a href="https://github.com/wolf-mtwo" target="_blank" rel="noopener">GitHub: wolf-mtwo</a>
+          <a href="mailto:wolf.mtwo@outlook.com">wolf.mtwo@outlook.com</a>
+        </div>
+        <div class="bonus-drop"><button class="bonus-toggle sec-toggle" data-sec="bonus" data-i18n-title="bonusToggle"><span class="flecha">▸</span> BONUS</button><button class="btn-info" data-i18n-title="infoTitle">i</button></div>
+        <div class="sec-campos bonus-campos">
+        <label><span data-i18n="levelStore">Store level</span>
+          <span class="campo"><input type="number" step="1" min="1" data-k="levelStore"> </span></label>
+        <label><span data-i18n="levelProd">Production level</span>
+          <span class="campo"><input type="number" step="1" min="1" data-k="levelProd"> </span></label>
         <label><span data-i18n="quality">Product quality</span>
           <span class="campo">Q<input type="number" step="1" min="0" max="12" data-k="quality"></span></label>
         <label><span data-i18n="admin">Administration overhead</span>
@@ -210,10 +247,13 @@
           <span class="campo"><select data-k2="transporte">
             <option value="100">100%</option><option value="50">50%</option><option value="0">0%</option>
           </select></span></label>
-        <label><span data-i18n="fees">Exchange fees (4%)</span>
-          <span class="campo"><input type="checkbox" data-k2="fee"></span></label>
+        <label><span data-i18n="fees">Exchange fees</span>
+          <span class="campo"><input type="number" step="1" min="0" max="100" data-k="feePct">%</span></label>
         <label><span data-i18n="server">Server (clima)</span>
           <span class="campo"><input type="text" class="fijo" readonly data-i18n-title="serverTitle"></span></label>
+        </div>
+        <div class="bonus-drop"><button class="bonus-toggle sec-toggle" data-sec="almacen"><span class="flecha">▸</span> <span data-i18n="warehouse">WAREHOUSE</span></button></div>
+        <div class="sec-campos almacen-lista"></div>
       </div>
       <div class="tabs"></div>
       <div class="edificios"></div>
@@ -233,6 +273,38 @@
   const $dialogo = root.querySelector('.dialogo');
   const $extra = root.querySelectorAll('.bonus [data-k2]');
   const $server = root.querySelector('.bonus input.fijo');
+  const $secToggles = root.querySelectorAll('.sec-toggle');
+  const $secCampos = { contacto: root.querySelector('.contacto-campos'), bonus: root.querySelector('.bonus-campos'), almacen: root.querySelector('.almacen-lista') };
+  const $almacen = $secCampos.almacen;
+  root.querySelector('.ext-nombre').textContent = chrome.runtime.getManifest().name;
+  const $tip = root.querySelector('.tip');
+
+  // ---------- tooltip propio (fondo negro) ----------
+  // Los `title` nativos no se pueden estilar: al pasar el mouse movemos el texto a data-tip
+  // (así el navegador no muestra el suyo) y lo mostramos en .tip.
+  let tipEl = null;
+  function moverTip(e) {
+    const w = $tip.offsetWidth, h = $tip.offsetHeight;
+    let x = e.clientX + 12, y = e.clientY + 14;
+    if (x + w > innerWidth - 4) x = Math.max(4, e.clientX - w - 12);
+    if (y + h > innerHeight - 4) y = Math.max(4, e.clientY - h - 10);
+    $tip.style.left = x + 'px';
+    $tip.style.top = y + 'px';
+  }
+  root.addEventListener('mouseover', (e) => {
+    const el = e.target.closest('[title], [data-tip]');
+    if (el && el.hasAttribute('title')) {
+      if (el.title) el.dataset.tip = el.title;
+      el.removeAttribute('title');
+    }
+    tipEl = el && el.dataset.tip ? el : null;
+    if (!tipEl) { $tip.hidden = true; return; }
+    $tip.textContent = tipEl.dataset.tip;
+    $tip.hidden = false;
+    moverTip(e);
+  });
+  root.addEventListener('mousemove', (e) => { if (tipEl) moverTip(e); });
+  host.addEventListener('mouseleave', () => { tipEl = null; $tip.hidden = true; });
 
   // ---------- helpers ----------
   function nombreDesdeImagen(img) {
@@ -282,7 +354,8 @@
   }
 
   const adminMult = () => 1 + estado.bonus.admin / 100;
-  const nivel = () => Math.max(1, estado.bonus.level || 1);
+  const nivelTienda = () => Math.max(1, estado.bonus.levelStore || 1);
+  const nivelProd = () => Math.max(1, estado.bonus.levelProd || 1);
 
   // Tienda: precio de venta que deja más plata por hora, comprando al precio del Exchange.
   function calcularTienda(kind) {
@@ -296,14 +369,14 @@
 
     const receta = SIMCO_RECETAS[kind];
     const clima = receta && receta.season === 'z' && estado.server ? estado.server : null;
-    const sueldosHora = tienda.sueldo * nivel() * adminMult();
+    const sueldosHora = tienda.sueldo * nivelTienda() * adminMult();
     const costo = costoInsumo(kind);
     if (costo == null) return null;
     const evaluar = (precio) => {
-      const uh = unidadesHora(tienda.id, mod, estado.bonus.quality || 0, r.saturation, precio, estado.bonus.salesSpeed, nivel(), clima);
+      const uh = unidadesHora(tienda.id, mod, estado.bonus.quality || 0, r.saturation, precio, estado.bonus.salesSpeed, nivelTienda(), clima);
       if (!(uh > 0)) return null;
       const rlw = precio - sueldosHora / uh;     // Revenue less wages por unidad
-      const workerHora = tienda.sueldo * nivel();                     // "Worker wages: $311/hour"
+      const workerHora = tienda.sueldo * nivelTienda();                     // "Worker wages: $311/hour"
       const adminHora = workerHora * (estado.bonus.admin || 0) / 100;
       return { hora: (rlw - costo) * uh, precio, uh, rlw, costo, workerHora, adminHora };
     };
@@ -329,7 +402,7 @@
     const mid = SIMCO_C.SALARY_MID[estado.economia] || SIMCO_C.SALARY_MID[2];
     const modServ = (modProduccion.get(kind) || 0) / 100;
     const velocidad = 1 / (1 - (estado.bonus.prodSpeed || 0) / 100);
-    return rc.raw * (1 + modServ) * Math.pow(SIMCO_C.AVERAGE_SALARY / mid, rc.sm) * velocidad * (porNivel ? 1 : nivel());
+    return rc.raw * (1 + modServ) * Math.pow(SIMCO_C.AVERAGE_SALARY / mid, rc.sm) * velocidad * (porNivel ? 1 : nivelProd());
   }
 
   // Costo de fabricar 1 unidad vos mismo: insumos (según su fuente) + sueldos. Sin comisión ni transporte.
@@ -360,7 +433,7 @@
   }
 
   const factorTransporte = () => (estado.bonus.transporte ?? 100) / 100;
-  const comision = () => (estado.bonus.fee === false ? 0 : SIMCO_C.EXCHANGE_FEE);
+  const comision = () => Math.min(Math.max(estado.bonus.feePct ?? SIMCO_C.EXCHANGE_FEE * 100, 0), 100) / 100;
   function costoTransporte(kind) {
     const rc = SIMCO_RECETAS[kind];
     return (ticker.get(13) || { price: 0 }).price * ((rc && rc.tr) || 0) * factorTransporte();
@@ -381,7 +454,7 @@
       insumos += q * c;
     }
     const transporte = costoTransporte(kind);
-    const workerU = fabrica.sueldo * nivel() / uh;            // "Unit worker cost" del juego
+    const workerU = fabrica.sueldo * nivelProd() / uh;            // "Unit worker cost" del juego
     const adminU = workerU * (estado.bonus.admin || 0) / 100;   // "Unit admin cost" del juego
     const porUnidad = t.price * (1 - comision()) - transporte - insumos - workerU - adminU;
     const costoU = insumos + workerU + adminU;                  // costo de producir 1 unidad (sin transporte ni comisión)
@@ -456,12 +529,42 @@
     $inputs.forEach(inp => { if (inp.dataset.k) inp.value = estado.bonus[inp.dataset.k]; });
     $extra.forEach(el => {
       if (el.dataset.k2 === 'transporte') el.value = String(estado.bonus.transporte ?? 100);
-      if (el.dataset.k2 === 'fee') el.checked = estado.bonus.fee !== false;
     });
+    $secToggles.forEach(b => {
+      const abierto = !!estado.secciones[b.dataset.sec];
+      $secCampos[b.dataset.sec].hidden = !abierto;
+      b.querySelector('.flecha').textContent = abierto ? '▾' : '▸';
+    });
+    renderAlmacen();
     $server.value = estado.server == null ? '—' : '×' + estado.server.toFixed(3);
   }
 
+  // Almacén: cada producto con su precio del Exchange y, entre paréntesis, lo que queda tras el fee.
+  function renderAlmacen() {
+    if (!estado.secciones.almacen) return;
+    if (!almacen.size) { $almacen.innerHTML = `<div class="vacio-ex">${T('whEmpty')}</div>`; return; }
+    const base = baseImagenes();
+    const filas = [...almacen.entries()].map(([kind, cant]) => {
+      const t = ticker.get(kind);
+      const img = t ? t.image : (SIMCO_RECETAS[kind] && SIMCO_RECETAS[kind].img);
+      return { kind, cant, t, img, nombre: img ? nombreDesdeImagen(img) : `kind ${kind}` };
+    }).sort((a, b) => (b.t ? b.t.price * b.cant : -1) - (a.t ? a.t.price * a.cant : -1));
+    $almacen.innerHTML = '';
+    for (const f of filas) {
+      const d = document.createElement('div');
+      d.className = 'alm-fila';
+      d.title = T('whRow', { n: fmt(f.cant), fee: fmt(comision() * 100) });
+      if (f.img) { const im = document.createElement('img'); im.src = base + f.img; d.appendChild(im); }
+      const n = document.createElement('span'); n.className = 'n'; n.textContent = f.nombre;
+      const p = document.createElement('span'); p.className = 'p';
+      p.innerHTML = f.t ? `${fmt(f.t.price)} <small>(${fmt(Math.round(f.t.price * (1 - comision()) * 1000) / 1000)})</small>` : '—';
+      d.append(n, p);
+      $almacen.appendChild(d);
+    }
+  }
+
   function renderLista() {
+    renderAlmacen();
     if (!on()) { $lista.innerHTML = `<div class="vacio">${T('off')}</div>`; return; }
     if (!ticker.size) return;
     const base = baseImagenes();
@@ -650,7 +753,7 @@
     $dialogo.innerHTML = `
       <div class="titulo"><span>${T('infoHeader')}</span><button class="cerrar" title="${T('close')}">✕</button></div>
       <dl>
-        <dt>${T('level')}</dt><dd>${T('infoLevel')}</dd>
+        <dt>${T('levelStore')} / ${T('levelProd')}</dt><dd>${T('infoLevel')}</dd>
         <dt>${T('quality')}</dt><dd>${T('infoQuality')}</dd>
         <dt>${T('admin')}</dt><dd>${T('infoAdmin')}</dd>
         <dt>${T('prodSpeed')}</dt><dd>${T('infoProd')}</dd>
@@ -717,11 +820,13 @@
   }
 
   // ---------- eventos ----------
+  $secToggles.forEach(b => {
+    b.onclick = () => { estado.secciones[b.dataset.sec] = !estado.secciones[b.dataset.sec]; guardar(); renderBonus(); };
+  });
   $info.onclick = (e) => { e.stopPropagation(); $dialogo.hidden || dialogoKind !== null ? abrirInfo() : cerrarDialogo(); };
   $extra.forEach(el => {
     el.addEventListener('change', () => {
       if (el.dataset.k2 === 'transporte') estado.bonus.transporte = Number(el.value);
-      if (el.dataset.k2 === 'fee') estado.bonus.fee = el.checked;
       guardar();
       renderLista();
     });
@@ -730,7 +835,7 @@
   $inputs.forEach(inp => {
     inp.addEventListener('change', () => {
       const v = parseFloat(inp.value);
-      estado.bonus[inp.dataset.k] = Number.isFinite(v) ? v : 0;
+      estado.bonus[inp.dataset.k] = Number.isFinite(v) ? v : (inp.dataset.k === 'feePct' ? SIMCO_BONUS_DEFAULT.feePct : 0);
       inp.value = estado.bonus[inp.dataset.k];
       guardar();
       renderLista();
@@ -747,6 +852,20 @@
   };
 
   // ---------- datos ----------
+  // Almacén (GET /api/v3/resources/{companyId}/, lo pide el juego): suma las cantidades por producto.
+  function cargarAlmacen(lista) {
+    if (!Array.isArray(lista)) return;
+    almacen.clear();
+    for (const r of lista) {
+      const k = r && (typeof r.kind === 'number' ? r.kind : r.kind && (r.kind.db_letter ?? r.kind.dbLetter ?? r.kind.kind));
+      const cant = Number(r && (r.amount ?? r.quantity));
+      if (typeof k !== 'number' || !(cant > 0)) continue;
+      almacen.set(k, (almacen.get(k) || 0) + cant);
+    }
+    console.log(`[SimCo Helper] Almacén cargado: ${almacen.size} productos`);
+    renderAlmacen();
+  }
+
   function cargarTicker(lista) {
     if (!Array.isArray(lista)) return;
     for (const r of lista) ticker.set(r.kind, r);
@@ -763,6 +882,7 @@
       if (/\/market-ticker\//.test(msg.url)) cargarTicker(msg.data);
       if (/\/resources-retail-info\//.test(msg.url)) cargarRetail(msg.data);
       if (/\/production-modifiers\//.test(msg.url)) cargarModificadores(msg.data);
+      if (/\/api\/v\d+\/resources\/\d+\/?(\?|$)/.test(msg.url)) cargarAlmacen(msg.data);
       buscarEconomia(msg.data);
       if (/\/weather\//.test(msg.url) && msg.data && typeof msg.data.sellingSpeedMultiplier === 'number') {
         estado.server = msg.data.sellingSpeedMultiplier;
@@ -866,7 +986,16 @@
       if (g.fuente && typeof g.fuente === 'object') estado.fuente = g.fuente;
       if (g.idioma === 'es' || g.idioma === 'en') estado.idioma = g.idioma;
       if (g.orden === 'hora' || g.orden === 'exchange') estado.orden = g.orden;
-      if (g.bonus) Object.assign(estado.bonus, g.bonus);
+      if (g.bonus) {
+        const { level, fee, ...resto } = g.bonus;   // migración: level único y fee on/off de versiones viejas
+        if (typeof level === 'number') { estado.bonus.levelStore = level; estado.bonus.levelProd = level; }
+        Object.assign(estado.bonus, resto);
+      }
+      // Fee: una sola vez volvemos al 4% por defecto (antes un "fee apagado" quedaba guardado como 0%).
+      if (g.feeV !== 2) estado.bonus.feePct = SIMCO_BONUS_DEFAULT.feePct;
+      if (!Number.isFinite(estado.bonus.feePct)) estado.bonus.feePct = SIMCO_BONUS_DEFAULT.feePct;
+      if (g.secciones && typeof g.secciones === 'object') Object.assign(estado.secciones, g.secciones);
+      else if (typeof g.bonusAbierto === 'boolean') estado.secciones.bonus = g.bonusAbierto;
       if (typeof g.server === 'number') estado.server = g.server;
     }
     if (!estado.abierto) {

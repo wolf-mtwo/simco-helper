@@ -42,6 +42,9 @@ Orden de carga (en `manifest.json`): `hook.js` al inicio de la página; después
 Panel fijo a la derecha, de **250 px** de ancho, a **20 px** del borde (para no tapar el scroll de la página), con fondo oscuro al 60% de opacidad. Se esconde con la pestaña **»**.
 
 ### 3.1 Barra de arriba
+- **CONTACTO ▸**: desplegable con el GitHub (wolf-mtwo) y el email del autor.
+- **BONUS ▸**: desplegable que muestra/oculta todos los ajustes (se recuerda abierto o cerrado).
+- **ALMACÉN ▸**: (debajo de BONUS) lista lo que hay en tu almacén con ícono, precio del Exchange y, entre paréntesis, el precio menos el Exchange fee. Ej.: `Seeds 🌱 0,3 (0,288)`. Se carga cuando el juego pide `/api/v3/resources/{companyId}/` (al abrir el Warehouse); el tooltip muestra la cantidad.
 - **ⓘ** (al lado de BONUS): ventana con dónde verificar cada valor en el juego, una prueba rápida contra el Sales calculator y el estado de los datos (estado de la economía, hace cuánto llegaron los precios, la info de retail y los modificadores de producción).
 - **ES / EN**: cambia el idioma de todo el panel.
 - **ON / OFF**: con OFF la extensión **no hace nada**: no pide nada al servidor, `hook.js` deja de copiar respuestas, no escribe en la consola y desaparecen el cartel de Landscape y el "ON" del ícono. Solo queda el panel con el botón para volver a prenderla.
@@ -49,13 +52,14 @@ Panel fijo a la derecha, de **250 px** de ancho, a **20 px** del borde (para no 
 ### 3.2 BONUS (editables, se guardan)
 | Campo | Por defecto | Uso |
 |---|---|---|
-| Building level | 1 | Nivel de la tienda o fábrica. Multiplica unidades/h y sueldos. |
+| Store level | 1 | Nivel de la tienda (tab Tienda). Multiplica unidades/h y sueldos. |
+| Production level | 1 | Nivel de la fábrica (tab Producción). Multiplica unidades/h y sueldos. |
 | Product quality | Q0 | Calidad del producto vendido (solo tab Tienda). |
 | Administration overhead | 5,88% | Se suma a los sueldos. |
 | Production speed | 0% | Bonus de velocidad de producción. |
 | Sales speed | 2% | Bonus de velocidad de venta (nivel de empresa, CMO, recreación). |
 | Transportation | 100% | 100% Exchange, 50% contratos, 0% uso propio. |
-| Exchange fees (4%) | sí | Comisión que paga el vendedor en el Exchange. |
+| Exchange fees | 4% | Comisión que paga el vendedor en el Exchange. Editable; 0% si vendés por contrato. |
 | Server (clima) | — | **Solo lectura.** `sellingSpeedMultiplier` del clima. Solo afecta a los productos de verano. |
 
 ### 3.3 Tabs, filtros y orden
