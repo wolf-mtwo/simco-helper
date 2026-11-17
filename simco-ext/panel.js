@@ -922,7 +922,7 @@
 
   // ---------- CALC (left panel) ----------
   // Per building: chosen product × units/h × hours = produced, and the inputs it needs.
-  // Total: inputs needed − what your other buildings produce − warehouse stock = what to buy.
+  // Total: inputs needed − warehouse stock = what to buy (own production is future output and is not subtracted).
   const $calc = root.querySelector('.calc');
   const $calc_hours = root.querySelector('.calc_hours_input');
   const $calc_rows = root.querySelector('.calc_rows');
@@ -1004,20 +1004,17 @@
         `<span class="q" title="${translate('calc_col_buy_title')}">${translate('calc_col_buy')}</span>` +
         `<span class="c" title="${translate('calc_col_cost_title')}">${translate('calc_col_cost')}</span></div>`;
       html += [...needed.entries()].map(([k, c]) => {
-        // need = total inputs of all buildings; covered by own production + warehouse stock
+        // need = total inputs of all buildings; own production is future output, so only warehouse stock covers it
         const need = c;
-        const own = produced.get(k) || 0;                   // what your other buildings produce
-        const in_warehouse = warehouse.get(k) || 0;         // everything in the warehouse
-        const in_stock = own + in_warehouse;
+        const in_stock = warehouse.get(k) || 0;             // everything in the warehouse
         const to_buy = Math.max(0, need - in_stock);        // what is missing to cover the need
-        const stock_title = `${translate('calc_stock_produced')}: ${round2(own)} · ${translate('calc_stock_warehouse')}: ${round2(in_warehouse)}`;
         const t = ticker.get(k);
         if (to_buy > 0) { if (t) total_cost += to_buy * t.price; else missing_price = true; }
         const i = image_of(k);
         return `<div class="calc_item" title="${translate('calc_row_title')}">${i ? `<img src="${base + i}">` : ''}<span class="n">${name_of(k)}</span>` +
           `<span class="q">${round2(need)}</span>` +
-          (warehouse.size || own > 0 ? `<span class="q ok" title="${stock_title}">${in_stock > 0 ? '+' + round2(in_stock) : ''}</span>`
-                                     : `<span class="q na">N/A</span>`) +
+          (warehouse.size ? `<span class="q ok">${in_stock > 0 ? '+' + round2(in_stock) : ''}</span>`
+                          : `<span class="q na">N/A</span>`) +
           `<span class="q missing">${to_buy > 0 ? '−' + round2(to_buy) : ''}</span>` +
           `<span class="c">${to_buy > 0 && t ? '$' + fmt(Math.round(to_buy * t.price)) : ''}</span></div>`;
       }).join('');
