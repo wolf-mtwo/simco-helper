@@ -8,6 +8,7 @@
   const PANEL_WIDTH = 250;
   const FALLBACK_BASE = 'https://www.simcompanies.com/static/';
   const ticker = new Map();     // kind -> { price, is_up, image }
+  const image_cache = new Map(); // kind -> image path (kept from earlier tickers)
   const warehouse = new Map();  // kind -> total amount in the warehouse (all qualities)
   const retail = new Map();     // kind -> { saturation, average_price } (from resources-retail-info)
   const production_mods = new Map(); // kind -> active speedModifier (%)
@@ -266,6 +267,11 @@
       .calc_prods { display: flex; flex-wrap: wrap; gap: 2px; margin: 4px 0; }
       .calc_prod { width: 26px; height: 26px; padding: 1px; border: 1px solid transparent; border-radius: 4px; background: transparent; cursor: pointer; }
       .calc_prod img { width: 22px; height: 22px; object-fit: contain; }
+      .calc_item .q.na { color: #888; }
+      .calc_item.calc_cols { color: #aaa; font-size: 10px; margin-top: 4px; border-bottom: 1px solid #444; }
+      .calc_item.calc_cols .q, .calc_item.calc_cols .c { font-weight: 400; color: #aaa; cursor: help; }
+      .calc_item .img_slot { width: 16px; flex: none; }
+      .calc_prod .no_img { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 1px dashed #666; border-radius: 3px; font-size: 9px; color: #999; }
       .calc_prod.sel { border-color: #4cd07d; background: rgba(76,208,125,.15); }
       .calc_res { font-size: 11px; color: #ddd; }
       .calc_res b { color: #ffd166; }
@@ -428,7 +434,7 @@
   }
   const round2 = (n) => fmt(Math.round(n * 100) / 100);
 
-  const image_of = (kind) => { const t = ticker.get(kind); return t ? t.image : (SIMCO_RECIPES[kind] && SIMCO_RECIPES[kind].image); };
+  const image_of = (kind) => { const t = ticker.get(kind); return t ? t.image : image_cache.get(kind); };
   const name_of = (kind) => { const i = image_of(kind); return i ? name_from_image(i) : `kind ${kind}`; };
   const factory_of = (type) => SIMCO_FACTORIES.find(f => String(f.id) === String(type));
 
@@ -957,7 +963,7 @@
       const options = SIMCO_FACTORIES.map(x => `<option value="${x.id}" ${String(x.id) === String(row.type) ? 'selected' : ''}>${x.icon} ${x.name}</option>`).join('');
       const prods = factory ? factory.kinds.filter(k => SIMCO_RECIPES[k] && SIMCO_RECIPES[k].base_units_per_hour).map(k => {
         const i = image_of(k);
-        return `<button class="calc_prod ${k === row.kind ? 'sel' : ''}" data-kind="${k}" title="${name_of(k)}">${i ? `<img src="${base + i}">` : k}</button>`;
+        return `<button class="calc_prod ${k === row.kind ? 'sel' : ''}" data-kind="${k}" title="${name_of(k)}">${i ? `<img src="${base + i}">` : `<span class="no_img">${k}</span>`}</button>`;
       }).join('') : '';
       const r = calc_row_result(row);
       let res = `<div class="calc_res">${translate('calc_pick')}</div>`;
@@ -992,18 +998,26 @@
     html += [...produced.entries()].map(([k, c]) => item_html(base, k, c, 'ok')).join('');
     let total_cost = 0, missing_price = false;
     if (needed.size) {
-      html += `<div class="sub">${translate('calc_total_needed')}</div>`;
+      html += `<div class="calc_item calc_cols"><span class="img_slot"></span><span class="n">${translate('calc_col_name')}</span>` +
+        `<span class="q" title="${translate('calc_col_need_title')}">${translate('calc_col_need')}</span>` +
+        `<span class="q" title="${translate('calc_col_stock_title')}">${translate('calc_col_stock')}</span>` +
+        `<span class="q" title="${translate('calc_col_buy_title')}">${translate('calc_col_buy')}</span>` +
+        `<span class="c" title="${translate('calc_col_cost_title')}">${translate('calc_col_cost')}</span></div>`;
       html += [...needed.entries()].map(([k, c]) => {
-        // need = inputs − what your buildings produce; then the warehouse stock is subtracted
-        const need = Math.max(0, c - (produced.get(k) || 0));
-        const in_stock = warehouse.get(k) || 0;             // everything in the warehouse
+        // need = total inputs of all buildings; covered by own production + warehouse stock
+        const need = c;
+        const own = produced.get(k) || 0;                   // what your other buildings produce
+        const in_warehouse = warehouse.get(k) || 0;         // everything in the warehouse
+        const in_stock = own + in_warehouse;
         const to_buy = Math.max(0, need - in_stock);        // what is missing to cover the need
+        const stock_title = `${translate('calc_stock_produced')}: ${round2(own)} · ${translate('calc_stock_warehouse')}: ${round2(in_warehouse)}`;
         const t = ticker.get(k);
         if (to_buy > 0) { if (t) total_cost += to_buy * t.price; else missing_price = true; }
         const i = image_of(k);
         return `<div class="calc_item" title="${translate('calc_row_title')}">${i ? `<img src="${base + i}">` : ''}<span class="n">${name_of(k)}</span>` +
           `<span class="q">${round2(need)}</span>` +
-          `<span class="q ok">${in_stock > 0 ? '+' + round2(in_stock) : ''}</span>` +
+          (warehouse.size || own > 0 ? `<span class="q ok" title="${stock_title}">${in_stock > 0 ? '+' + round2(in_stock) : ''}</span>`
+                                     : `<span class="q na">N/A</span>`) +
           `<span class="q missing">${to_buy > 0 ? '−' + round2(to_buy) : ''}</span>` +
           `<span class="c">${to_buy > 0 && t ? '$' + fmt(Math.round(to_buy * t.price)) : ''}</span></div>`;
       }).join('');
@@ -1106,10 +1120,23 @@
 
   function load_ticker(list) {
     if (!Array.isArray(list)) return;
-    for (const r of list) ticker.set(r.kind, r);
+    for (const r of list) {
+      ticker.set(r.kind, r);
+      if (r.image) image_cache.set(r.kind, r.image);
+    }
     last_ticker = Date.now();
+    // Local copy of kind -> image (not a request) so icons show after a reload before the game sends the ticker again.
+    chrome.storage.local.set({ simco_images: Object.fromEntries(image_cache) });
     console.log(`[SimCo Helper] Ticker loaded: ${list.length} products`);
     render_list();
+    render_calc();
+  }
+
+  async function images_from_cache() {
+    const { simco_images: c } = await chrome.storage.local.get('simco_images');
+    if (!c) return;
+    for (const [k, img] of Object.entries(c)) if (!image_cache.has(Number(k))) image_cache.set(Number(k), img);
+    render_calc();
   }
 
   // Retail info changes once a day. We keep a local copy (not a request) to have it after a reload.
@@ -1370,6 +1397,7 @@
   setInterval(() => { if (!host.isConnected) document.body.appendChild(host); }, 1000);
   // No requests of our own: data arrives when the game asks for it.
   retail_from_cache();
+  images_from_cache();
   // Retry icons once the game has loaded its images
   setTimeout(render_list, 3000);
 })();
