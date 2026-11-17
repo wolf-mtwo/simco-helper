@@ -1,10 +1,10 @@
 // SimCo Helper - service worker
-// Pone "ON" en el ícono de la extensión cuando la pestaña está en Landscape.
+// Shows "ON" on the extension icon while the tab is on Landscape.
 
 chrome.runtime.onMessage.addListener((msg, sender) => {
-  const tabId = sender.tab?.id;
-  if (tabId === undefined) return;
+  const tab_id = sender.tab?.id;
+  if (tab_id === undefined) return;
 
-  chrome.action.setBadgeText({ tabId, text: msg.enLandscape ? 'ON' : '' });
-  chrome.action.setBadgeBackgroundColor({ tabId, color: '#1f8f4e' });
+  chrome.action.setBadgeText({ tabId: tab_id, text: msg.on_landscape ? 'ON' : '' });
+  chrome.action.setBadgeBackgroundColor({ tabId: tab_id, color: '#1f8f4e' });
 });

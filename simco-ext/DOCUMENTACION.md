@@ -23,10 +23,10 @@ Cada vez que cambia el código: tocá ↻ en la tarjeta de SimCo Helper y recarg
 | Archivo | Qué hace |
 |---|---|
 | `manifest.json` | Configuración de la extensión: permisos (`storage`), íconos y qué scripts se cargan. |
-| `hook.js` | Corre **dentro de la página** (`world: MAIN`) antes que el juego. Envuelve `fetch` y `XMLHttpRequest` y copia las respuestas de `/api/` sin modificarlas. Las pasa a la extensión como texto JSON con el evento `simco-helper-response`. |
+| `hook.js` | Corre **dentro de la página** (`world: MAIN`) antes que el juego. Envuelve `fetch` y `XMLHttpRequest` y copia las respuestas de `/api/` sin modificarlas. Las pasa a la extensión como texto JSON con el evento `simco_helper_response`. |
 | `i18n.js` | Textos en español e inglés. Función `T('clave', { variable })`. |
 | `stores.js` | Datos sacados del código del juego: constantes, tiendas, fábricas, recetas y modelo de retail (ver sección 5). |
-| `panel.js` | El panel: interfaz, cálculos, pedidos propios a la API y guardado de la configuración. |
+| `panel.js` | El panel: interfaz, cálculos y guardado de la configuración. **No hace pedidos al servidor**: solo usa lo que captura `hook.js`. |
 | `content.js` | Cartel verde "estás en Landscape", log de las respuestas en la consola y aviso de "listo" para que `hook.js` entregue lo que capturó antes. |
 | `background.js` | Pone **ON** sobre el ícono de la extensión cuando estás en Landscape. |
 | `endpoints.js` | **No se carga.** Catálogo de endpoints del juego encontrados, con ejemplos de pedido y respuesta. Incluye el de compra (`market-order/take`), que **no está conectado**. |
@@ -46,11 +46,11 @@ Panel fijo a la derecha, de **250 px** de ancho, a **20 px** del borde (para no 
 - **AJUSTES ▸** (SETTINGS): desplegable que muestra/oculta todos los ajustes (se recuerda abierto o cerrado).
 - **ALMACÉN ▸**: (debajo de AJUSTES) lista lo que hay en tu almacén con ícono, precio del Exchange y, entre paréntesis, el precio menos el Exchange fee. Ej.: `Seeds 🌱 0,3 (0,288)`. Se carga cuando el juego pide `/api/v3/resources/{companyId}/` (al abrir el Warehouse); el tooltip muestra la cantidad.
 - **ⓘ** (al lado de AJUSTES): ventana con dónde verificar cada valor en el juego, una prueba rápida contra el Sales calculator y el estado de los datos (estado de la economía, hace cuánto llegaron los precios, la info de retail y los modificadores de producción).
-- **IA ▸**: (debajo de ALMACÉN) *Prompt principal* y *Prompt de actualización*. **Generar** arma un texto con: el prompt principal, `caja` y `deuda` (una línea cada una; `sin_dato` si el juego todavía no las mandó) y una tabla Markdown del stock (`producto`, `kind`, `cantidad`, `precio_exchange`, `precio_menos_fee`, `valor_total`). **Copiar** lo copia al portapapeles. La caja se toma del campo `money` de las respuestas `/companies/` o `/players/`; la deuda, de campos como `debt` o `loan` (sin confirmar). También agrega una tabla `edificios` (`edificio`, `tipo`, `nivel`, `costo_mejora`, `wages_hora`, `wages_hora_con_admin`, `wages_dia_con_admin`): los edificios se leen de la respuesta del juego que trae la lista (objetos con `kind` = letra de edificio y `size`/`level`); wages = sueldo del tipo × nivel (× admin). El costo de mejora sale `sin_dato` si la respuesta no lo trae. El prompt de actualización todavía no se usa.
+- **IA ▸**: (debajo de ALMACÉN) *Prompt principal* y *Prompt de actualización*. **Generar** arma un texto con: el prompt principal, `cash` y `debt` (una línea cada una; `no_data` si el juego todavía no las mandó) y una tabla Markdown `current_stock` (`product`, `kind`, `quantity`, `exchange_price`, `price_minus_fee`, `total_value`). **Copiar** lo copia al portapapeles. La caja se toma del campo `money` de las respuestas `/companies/` o `/players/`; la deuda, de campos como `debt` o `loan` (sin confirmar). También agrega una tabla `buildings` (`building`, `type`, `level`, `upgrade_cost`, `wages_hour`, `wages_hour_with_admin`, `wages_day_with_admin`): los edificios se leen de la respuesta del juego que trae la lista (objetos con `kind` = letra de edificio y `size`/`level`); wages = sueldo del tipo × nivel (× admin). El costo de mejora sale `no_data` si la respuesta no lo trae. El prompt de actualización todavía no se usa.
 - **ES / EN**: cambia el idioma de todo el panel.
 - **ON / OFF**: con OFF la extensión **no hace nada**: no pide nada al servidor, `hook.js` deja de copiar respuestas, no escribe en la consola y desaparecen el cartel de Landscape y el "ON" del ícono. Solo queda el panel con el botón para volver a prenderla.
-- **Paneles ocultos = apagada**: si cerrás el panel derecho (») y también CALC, la extensión queda igual que en OFF (no pide nada, `hook.js` no copia respuestas, sin cartel). Al abrir cualquiera de los dos (o al volver a ON) **no pide nada**: solo vuelve a escuchar lo que pida el juego. El pedido propio del ticker espera 5 min antes de volver a hacerse.
-- **Estilos**: todo el CSS vive dentro de un Shadow DOM (`#simco-helper-panel`, con `:host { all: initial }`): ni el CSS del juego entra ni el nuestro sale. Lo único fuera es el cartel de Landscape (`#simco-helper-badge`), con estilos inline.
+- **Paneles ocultos = apagada**: si cerrás el panel derecho (») y también CALC, la extensión queda igual que en OFF (no pide nada, `hook.js` no copia respuestas, sin cartel). Al abrir cualquiera de los dos (o al volver a ON) **no pide nada**: solo vuelve a escuchar lo que pida el juego.
+- **Estilos**: todo el CSS vive dentro de un Shadow DOM (`#simco_helper_panel`, con `:host { all: initial }`): ni el CSS del juego entra ni el nuestro sale. Lo único fuera es el cartel de Landscape (`#simco_helper_badge`), con estilos inline.
 
 ### 3.2 AJUSTES (editables, se guardan)
 | Campo | Por defecto | Uso |
@@ -120,20 +120,22 @@ Pestaña **CALC** en el borde izquierdo: abre una calculadora de producción (se
 
 ---
 
-## 4. Datos y pedidos al servidor
+## 4. Datos (solo escucha)
+
+La extensión **no hace ningún pedido al servidor**. Todo llega cuando el juego lo pide y `hook.js` copia la respuesta; si el juego todavía no pidió algo, ese dato queda vacío hasta que lo haga.
 
 | Endpoint | Para qué | ¿Lo pide la extensión? |
 |---|---|---|
-| `/api/v3/market-ticker/0/` | Precios del Exchange (y transporte = kind 13) | Solo si el juego no lo pidió en los últimos 5 min |
-| `/api/v4/0/resources-retail-info/` | `saturation` y `averagePrice` de retail | Como mucho 1 vez por hora, con caché |
-| `/api/v2/production-modifiers/0/` | Bonus de producción del servidor por producto | Como mucho 1 vez por hora |
+| `/api/v3/market-ticker/0/` | Precios del Exchange (y transporte = kind 13) | No, lo toma cuando lo pide el juego |
+| `/api/v4/0/resources-retail-info/` | `saturation` y `averagePrice` de retail | No, lo toma cuando lo pide el juego (se guarda copia local por 24 h) |
+| `/api/v2/production-modifiers/0/` | Bonus de producción del servidor por producto | No, lo toma cuando lo pide el juego |
 | `/api/v2/weather/0/` | `sellingSpeedMultiplier` | No, lo toma cuando lo pide el juego |
 
 Además lee el `economyState` (0, 1 o 2) de cualquier respuesta del juego que lo traiga. Si no aparece, usa **2**.
 
 Se guarda en `chrome.storage.local`:
-- `simcoHelper`: tab, panel abierto, edificios activos, bonus, clima, estado de la economía, ON/OFF, costos "producido", idioma y orden.
-- `simcoRetail`: caché de la info de retail.
+- `simco_helper`: tab, panel abierto, edificios activos, bonus, clima, estado de la economía, ON/OFF, costos "producido", idioma y orden.
+- `simco_retail`: copia de la última info de retail que pidió el juego (se usa al recargar, si tiene menos de 24 h).
 
 ---
 
@@ -145,7 +147,7 @@ Las constantes **no están en el DOM**: están escritas dentro del código del j
 | Constante | Valor | Uso |
 |---|---|---|
 | `jRe` (`SIMCO_C.RETAIL_K`) | `370` | Factor base del modelo de retail. Calibrado antes con datos propios: 370,14 |
-| `GRe` (`SIMCO_C.RETAIL_K_TIENDA`) | `{ B: 2.28 }` | Multiplicador por tienda. Solo afecta a la Sales Office (`B`) |
+| `GRe` (`SIMCO_C.RETAIL_K_STORE`) | `{ B: 2.28 }` | Multiplicador por tienda. Solo afecta a la Sales Office (`B`) |
 | `RETAIL_MODELING_QUALITY_WEIGHT` | `0.3` | Peso de la calidad en la velocidad de venta |
 | `AVERAGE_SALARY` | `345` | Sueldo de un edificio = 345 × `salaryModifier` (Fashion Store: $310,5/h) |
 | `SALARY_MID` | `{ 0: 655, 1: 700, 2: 745 }` | Según el estado de la economía. Afecta a las unidades/h de producción |
@@ -154,8 +156,8 @@ Las constantes **no están en el DOM**: están escritas dentro del código del j
 Tablas en `stores.js`:
 - **`SIMCO_STORES`**: qué vende cada tienda (tabla `SALES` del juego) y su sueldo.
 - **`SIMCO_FACTORIES`**: qué fabrica cada edificio y su sueldo.
-- **`SIMCO_RECETAS`**: los 151 recursos: edificio, unidades/h base, insumos, transporte y temporada.
-- **`SIMCO_RETAIL_MODELO`**: modelo de retail de cada producto por estado de la economía (tabla `pUt`).
+- **`SIMCO_RECIPES`**: los 151 recursos: edificio, unidades/h base, insumos, transporte y temporada.
+- **`SIMCO_RETAIL_MODEL`**: modelo de retail de cada producto por estado de la economía (tabla `pUt`).
 
 ### 5.2 De qué archivo sale cada cosa
 Archivos del juego (versión del 15/11/2026). **Los nombres cambian cuando el juego se actualiza.**
@@ -168,33 +170,33 @@ Las líneas son del archivo formateado con `{}` (Pretty print) en DevTools.
 | Línea | Variable del juego | Qué es | En la extensión |
 |---|---|---|---|
 | 54294 | `vIr = 370` (exportado `ci` → `jRe`) | Factor base de retail | `SIMCO_C.RETAIL_K` |
-| 54400 | `RIr = { B: 2.28 }` (exportado `cj` → `GRe`) | Multiplicador por tienda | `SIMCO_C.RETAIL_K_TIENDA` |
+| 54400 | `RIr = { B: 2.28 }` (exportado `cj` → `GRe`) | Multiplicador por tienda | `SIMCO_C.RETAIL_K_STORE` |
 | 54295 | `Y0` | Configuración de los reinos (`exchangeFee: .04`) | `SIMCO_C.EXCHANGE_FEE` |
 | 67394 | `dHe = 345` | `AVERAGE_SALARY` | `SIMCO_C.AVERAGE_SALARY` |
 | 67395 | `gHe` | `SALARY_MID` | `SIMCO_C.SALARY_MID` |
 | 67401 | `pHe` | `SALES`: qué vende cada tienda | `SIMCO_STORES` |
 | 67418 | `yHe = .3` | `RETAIL_MODELING_QUALITY_WEIGHT` | `SIMCO_C.QUALITY_WEIGHT` |
 | 67426 | `s1e` (alias `tu`) | Objeto con las constantes de arriba | `SIMCO_C` |
-| 64010 | `aHe` (alias `Rt`) | Los 151 recursos | `SIMCO_RECETAS`, `SIMCO_FACTORIES` |
-| 71740 | `d$e` (alias `ys` / `Fr`) | Edificios con su `salaryModifier` | `sueldo` |
+| 64010 | `aHe` (alias `Rt`) | Los 151 recursos | `SIMCO_RECIPES`, `SIMCO_FACTORIES` |
+| 71740 | `d$e` (alias `ys` / `Fr`) | Edificios con su `salaryModifier` | `wage` |
 | 52906 | `zr` | Letra de cada edificio (`H` = Fashion Store, `T` = Fashion Factory…) | `id` y `name` |
-| 72040 | `s9r` | Sueldo = `AVERAGE_SALARY × salaryModifier` | `sueldo` |
-| 72052 | `o9r` | Unidades/h de producción | `unidadesHoraProduccion()` |
-| 70532 | `a9r` | En qué tienda se vende un producto | `calcularTienda()` |
+| 72040 | `s9r` | Sueldo = `AVERAGE_SALARY × salaryModifier` | `wage` |
+| 72052 | `o9r` | Unidades/h de producción | `production_units_per_hour()` |
+| 70532 | `a9r` | En qué tienda se vende un producto | `calc_store()` |
 | 141484 | `export { … vIr as ci, RIr as cj … }` | Para seguir los alias | — |
 
 **`GamePages-Dabhu5X5.js`**
 | Línea | Función / variable | Qué es | En la extensión |
 |---|---|---|---|
 | 9 | `import { … ci as jRe, cj as GRe, cl as ti, cm as Fr, cD as K0 … }` | Trae las constantes de index | — |
-| 3899 | `AM` | Sueldo de la tienda | `tienda.sueldo` |
-| 3905 | `TM` | Unidades vendidas por hora | `unidadesHora()` |
-| 3909 | `NS` | Nivel, bonus de ventas y clima | `unidadesHora()` |
-| 3918 | `Upt` | Modelo de retail | `unidadesHora()` |
-| 3945 | `Vpt` | Paso final del modelo | `unidadesHora()` |
-| 81213 | `pUt` | Tabla del modelo de retail | `SIMCO_RETAIL_MODELO` |
-| 81219 | `Cb` | Elige el modelo según la economía y la calidad | `calcularTienda()` |
-| 81252 | `bUt` | Componente del Sales calculator | `calcularTienda()` |
+| 3899 | `AM` | Sueldo de la tienda | `store.wage` |
+| 3905 | `TM` | Unidades vendidas por hora | `store_units_per_hour()` |
+| 3909 | `NS` | Nivel, bonus de ventas y clima | `store_units_per_hour()` |
+| 3918 | `Upt` | Modelo de retail | `store_units_per_hour()` |
+| 3945 | `Vpt` | Paso final del modelo | `store_units_per_hour()` |
+| 81213 | `pUt` | Tabla del modelo de retail | `SIMCO_RETAIL_MODEL` |
+| 81219 | `Cb` | Elige el modelo según la economía y la calidad | `calc_store()` |
+| 81252 | `bUt` | Componente del Sales calculator | `calc_store()` |
 
 **Para actualizar si el juego cambia:** en DevTools → Sources → Ctrl+Shift+F, buscá `RETAIL_MODELING_QUALITY_WEIGHT`, `AVERAGE_SALARY` o `Units sold an hour` y seguí las funciones de esta tabla.
 

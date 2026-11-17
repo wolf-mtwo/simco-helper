@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "SimCo Helper",
   "version": "0.1.0",
-  "description": "Detecta cuando estás en el Landscape de Sim Companies.",
+  "description": "Sim Companies helper: profit panel and production calculator.",
   "permissions": ["storage"],
   "background": {
     "service_worker": "background.js"

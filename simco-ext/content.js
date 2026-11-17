@@ -1,19 +1,19 @@
 // SimCo Helper - content script
-// Sim Companies es una SPA: cambia de página sin recargar,
-// así que revisamos la URL cada medio segundo.
+// Sim Companies is a SPA: it changes pages without reloading,
+// so we check the URL every half second.
 
-const BADGE_ID = 'simco-helper-badge';
-let enLandscape = null;
+const BADGE_ID = 'simco_helper_badge';
+let on_landscape = null;
 
-function esLandscape() {
+function is_landscape() {
   return location.pathname.startsWith('/landscape');
 }
 
-function mostrarBadge() {
+function show_badge() {
   if (document.getElementById(BADGE_ID)) return;
   const badge = document.createElement('div');
   badge.id = BADGE_ID;
-  badge.textContent = typeof T === 'function' ? T('badge') : '🏭 SimCo Helper: estás en Landscape';
+  badge.textContent = typeof translate === 'function' ? translate('badge') : '🏭 SimCo Helper: Landscape';
   Object.assign(badge.style, {
     position: 'fixed',
     bottom: '16px',
@@ -30,53 +30,53 @@ function mostrarBadge() {
   document.body.appendChild(badge);
 }
 
-function ocultarBadge() {
+function hide_badge() {
   document.getElementById(BADGE_ID)?.remove();
 }
 
-function revisar() {
-  if (window.__simcoHelperOn === false) {
-    if (enLandscape !== null) chrome.runtime.sendMessage({ enLandscape: false }).catch(() => {});
-    ocultarBadge(); enLandscape = null; return;
+function check() {
+  if (window.__simco_helper_on === false) {
+    if (on_landscape !== null) chrome.runtime.sendMessage({ on_landscape: false }).catch(() => {});
+    hide_badge(); on_landscape = null; return;
   }
-  const ahora = esLandscape();
-  if (ahora === enLandscape) return;
-  enLandscape = ahora;
+  const now = is_landscape();
+  if (now === on_landscape) return;
+  on_landscape = now;
 
-  if (ahora) {
-    console.log('[SimCo Helper] Entraste a Landscape:', location.href);
-    mostrarBadge();
+  if (now) {
+    console.log('[SimCo Helper] Entered Landscape:', location.href);
+    show_badge();
   } else {
-    console.log('[SimCo Helper] Saliste de Landscape:', location.href);
-    ocultarBadge();
+    console.log('[SimCo Helper] Left Landscape:', location.href);
+    hide_badge();
   }
-  chrome.runtime.sendMessage({ enLandscape: ahora }).catch(() => {});
+  chrome.runtime.sendMessage({ on_landscape: now }).catch(() => {});
 }
 
-revisar();
-setInterval(revisar, 500);
+check();
+setInterval(check, 500);
 
-// Respuestas de la API capturadas por hook.js
-window.addEventListener('simco-helper-response', (e) => {
-  if (window.__simcoHelperOn === false) return;
+// API responses captured by hook.js
+window.addEventListener('simco_helper_response', (e) => {
+  if (window.__simco_helper_on === false) return;
   try {
     const { url, method, status, data } = JSON.parse(e.detail);
     console.log(`[SimCo Helper] ${method} ${status} ${url}`, data);
   } catch (err) {
-    console.warn('[SimCo Helper] Respuesta ilegible:', err);
+    console.warn('[SimCo Helper] Unreadable response:', err);
   }
 });
 
-// Antes de pedirle a hook.js lo que capturó, vemos si la extensión está prendida.
-chrome.storage.local.get('simcoHelper', ({ simcoHelper: g }) => {
-  // Apagada, o con los dos paneles (helper y CALC) ocultos = inactiva.
-  const ocultos = g && g.abierto === false && !(g.calc && g.calc.abierto);
-  if (g && (g.encendido === false || ocultos)) {
-    window.__simcoHelperOn = false;
-    window.dispatchEvent(new CustomEvent('simco-helper-power', { detail: 'off' }));
-    ocultarBadge();
+// Before asking hook.js for what it captured, check whether the extension is on.
+chrome.storage.local.get('simco_helper', ({ simco_helper: saved }) => {
+  // Off, or with both panels (helper and CALC) hidden = inactive.
+  const hidden = saved && saved.open === false && !(saved.calc && saved.calc.open);
+  if (saved && (saved.enabled === false || hidden)) {
+    window.__simco_helper_on = false;
+    window.dispatchEvent(new CustomEvent('simco_helper_power', { detail: 'off' }));
+    hide_badge();
     return;
   }
-  // Ya estamos escuchando: que hook.js repita lo que capturó antes.
-  window.dispatchEvent(new CustomEvent('simco-helper-ready'));
+  // We are listening now: let hook.js replay what it captured earlier.
+  window.dispatchEvent(new CustomEvent('simco_helper_ready'));
 });
