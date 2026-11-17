@@ -69,7 +69,9 @@ window.addEventListener('simco-helper-response', (e) => {
 
 // Antes de pedirle a hook.js lo que capturó, vemos si la extensión está prendida.
 chrome.storage.local.get('simcoHelper', ({ simcoHelper: g }) => {
-  if (g && g.encendido === false) {
+  // Apagada, o con los dos paneles (helper y CALC) ocultos = inactiva.
+  const ocultos = g && g.abierto === false && !(g.calc && g.calc.abierto);
+  if (g && (g.encendido === false || ocultos)) {
     window.__simcoHelperOn = false;
     window.dispatchEvent(new CustomEvent('simco-helper-power', { detail: 'off' }));
     ocultarBadge();

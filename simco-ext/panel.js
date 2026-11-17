@@ -34,7 +34,9 @@
     orden: 'hora',  // Producción: 'hora' = $/h amarillo · 'exchange' = $/h celeste (con fee y transporte)
     calc: { abierto: false, horas: 24, filas: [] }  // panel izquierdo CALC: filas = [{ tipo, nivel, kind }]
   };
-  const on = () => estado.encendido;
+  // Activa = prendida (botón ON) y con al menos un panel visible (helper o CALC).
+  // Con los dos ocultos se comporta como OFF: no pide nada, hook.js no copia respuestas, sin cartel.
+  const on = () => estado.encendido && (estado.abierto || estado.calc.abierto);
   const modProduccion = new Map(); // kind -> speedModifier (%) vigente
 
   function guardar() {
@@ -229,14 +231,14 @@
       /* ----- panel izquierdo CALC ----- */
       .calc {
         position: fixed; top: 0; left: 0; width: ${ANCHO}px; height: 100vh; box-sizing: border-box;
-        background: rgba(12, 15, 19, .6); color: #fff; z-index: 2147483646;
+        background: #000; color: #fff; z-index: 2147483646;
         text-shadow: 0 0 3px #000, 0 0 2px #000; font: 13px/1.2 system-ui, sans-serif;
         display: flex; flex-direction: column; transition: transform .2s;
       }
       .calc.cerrado { transform: translateX(-${ANCHO}px); }
       .calc-toggle {
         position: absolute; right: -24px; top: 50%; width: 24px; height: 56px; padding: 0;
-        background: rgba(12, 15, 19, .6); color: #fff; border: 0; border-radius: 0 6px 6px 0;
+        background: #000; color: #fff; border: 0; border-radius: 0 6px 6px 0;
         writing-mode: vertical-rl; font: 700 10px system-ui, sans-serif; letter-spacing: .1em;
         text-shadow: 0 0 3px #000; cursor: pointer;
       }
@@ -875,21 +877,34 @@
 
   function cerrarDialogo() { $dialogo.hidden = true; dialogoKind = null; }
 
+  let activoAntes = null;
   function renderPower() {
-    $power.textContent = on() ? 'ON' : 'OFF';
-    $power.classList.toggle('off', !on());
-    $panel.classList.toggle('apagado', !on());
+    $power.textContent = estado.encendido ? 'ON' : 'OFF';
+    $power.classList.toggle('off', !estado.encendido);
+    $panel.classList.toggle('apagado', !estado.encendido);
     window.__simcoHelperOn = on();                      // lo lee content.js
     window.dispatchEvent(new CustomEvent('simco-helper-power', { detail: on() ? 'on' : 'off' })); // lo lee hook.js
+  }
+
+  // Llamar después de cambiar encendido / abierto / calc.abierto.
+  function actualizarActividad() {
+    renderPower();
+    const ahora = on();
+    if (ahora === activoAntes) return;
+    const primera = activoAntes === null;
+    activoAntes = ahora;
+    if (primera) return;
+    // Al reactivarse no pedimos nada: solo escuchamos lo que pida el juego.
+    // Reiniciamos la espera del ticker para que el intervalo no lo pida enseguida.
+    if (ahora) ultimoTicker = Date.now();
+    renderLista();
+    console.log('[SimCo Helper]', ahora ? 'Activa' : 'Inactiva (apagada o paneles ocultos)');
   }
 
   $power.onclick = () => {
     estado.encendido = !estado.encendido;
     guardar();
-    renderPower();
-    if (on()) { ultimoTicker = 0; pedirTicker(); pedirRetail(); pedirModificadores(); }
-    renderLista();
-    console.log('[SimCo Helper]', on() ? 'Encendido' : 'Apagado');
+    actualizarActividad();
   };
 
   function aplicarIdioma() {
@@ -1004,8 +1019,8 @@
         const i = imgDe(k);
         return `<div class="calc-item" title="${T('calcRowTitle')}">${i ? `<img src="${base + i}">` : ''}<span class="n">${nombreDe(k)}</span>` +
           `<span class="q">${r2(necesito)}</span>` +
-          `<span class="q sobra">${enStock > 0 ? '−' + r2(enStock) : ''}</span>` +
-          `<span class="q falta">${comprar > 0 ? '+' + r2(comprar) : ''}</span>` +
+          `<span class="q sobra">${enStock > 0 ? '+' + r2(enStock) : ''}</span>` +
+          `<span class="q falta">${comprar > 0 ? '−' + r2(comprar) : ''}</span>` +
           `<span class="c">${comprar > 0 && t ? '$' + fmt(Math.round(comprar * t.price)) : ''}</span></div>`;
       }).join('');
       if (!almacen.size) html += `<div class="vacio-ex" style="padding:2px 0">${T('whEmpty')}</div>`;
@@ -1014,7 +1029,7 @@
     $calcTotal.innerHTML = html;
   }
 
-  root.querySelector('.calc-toggle').onclick = () => { estado.calc.abierto = !estado.calc.abierto; guardar(); renderCalc(); };
+  root.querySelector('.calc-toggle').onclick = () => { estado.calc.abierto = !estado.calc.abierto; guardar(); renderCalc(); actualizarActividad(); };
   $calcH.addEventListener('keydown', e => e.stopPropagation());
   $calcH.addEventListener('change', () => {
     estado.calc.horas = Math.max(0, Number($calcH.value) || 0);
@@ -1034,7 +1049,7 @@
   function renderTodo() {
     renderCalc();
     aplicarIdioma();
-    renderPower();
+    actualizarActividad();
     renderTabs();
     renderBonus();
     renderEdificios();
@@ -1085,6 +1100,7 @@
     $panel.classList.toggle('cerrado', !estado.abierto);
     $toggle.textContent = estado.abierto ? '»' : '«';
     guardar();
+    actualizarActividad();
   };
 
   // ---------- datos ----------

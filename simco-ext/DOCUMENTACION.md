@@ -49,6 +49,8 @@ Panel fijo a la derecha, de **250 px** de ancho, a **20 px** del borde (para no 
 - **IA ▸**: (debajo de ALMACÉN) *Prompt principal* y *Prompt de actualización*. **Generar** arma un texto con: el prompt principal, `caja` y `deuda` (una línea cada una; `sin_dato` si el juego todavía no las mandó) y una tabla Markdown del stock (`producto`, `kind`, `cantidad`, `precio_exchange`, `precio_menos_fee`, `valor_total`). **Copiar** lo copia al portapapeles. La caja se toma del campo `money` de las respuestas `/companies/` o `/players/`; la deuda, de campos como `debt` o `loan` (sin confirmar). También agrega una tabla `edificios` (`edificio`, `tipo`, `nivel`, `costo_mejora`, `wages_hora`, `wages_hora_con_admin`, `wages_dia_con_admin`): los edificios se leen de la respuesta del juego que trae la lista (objetos con `kind` = letra de edificio y `size`/`level`); wages = sueldo del tipo × nivel (× admin). El costo de mejora sale `sin_dato` si la respuesta no lo trae. El prompt de actualización todavía no se usa.
 - **ES / EN**: cambia el idioma de todo el panel.
 - **ON / OFF**: con OFF la extensión **no hace nada**: no pide nada al servidor, `hook.js` deja de copiar respuestas, no escribe en la consola y desaparecen el cartel de Landscape y el "ON" del ícono. Solo queda el panel con el botón para volver a prenderla.
+- **Paneles ocultos = apagada**: si cerrás el panel derecho (») y también CALC, la extensión queda igual que en OFF (no pide nada, `hook.js` no copia respuestas, sin cartel). Al abrir cualquiera de los dos (o al volver a ON) **no pide nada**: solo vuelve a escuchar lo que pida el juego. El pedido propio del ticker espera 5 min antes de volver a hacerse.
+- **Estilos**: todo el CSS vive dentro de un Shadow DOM (`#simco-helper-panel`, con `:host { all: initial }`): ni el CSS del juego entra ni el nuestro sale. Lo único fuera es el cartel de Landscape (`#simco-helper-badge`), con estilos inline.
 
 ### 3.2 AJUSTES (editables, se guardan)
 | Campo | Por defecto | Uso |
@@ -114,7 +116,7 @@ Pestaña **CALC** en el borde izquierdo: abre una calculadora de producción (se
 - **+ Edificio**: agrega una fila: tipo de fábrica, nivel (Lv) y clic en el ícono del producto a fabricar. **✕** la quita.
 - **Cargar mis edificios**: reemplaza las filas por tus fábricas (tipo y nivel) si el juego ya mandó la lista de edificios.
 - Cada fila muestra lo producido (`unidades/h × nivel × horas`, con Production speed y el bonus del servidor) y los insumos que necesita.
-- **Total**: lo producido por producto y, por insumo: **necesito** (insumos − lo que producen tus otros edificios), **−N en verde** todo lo que tenés en el almacén y **+N en rojo** lo que hay que comprar para cubrir lo necesario (necesito − stock, mínimo 0), con su costo al precio del Exchange (`*` = algún insumo sin precio). El stock se carga al abrir el Warehouse en el juego.
+- **Total**: lo producido por producto y, por insumo: **necesito** (insumos − lo que producen tus otros edificios), **+N en verde** todo lo que tenés en el almacén y **−N en rojo** lo que hay que comprar para cubrir lo necesario (necesito − stock, mínimo 0), con su costo al precio del Exchange (`*` = algún insumo sin precio). El stock se carga al abrir el Warehouse en el juego.
 
 ---
 
