@@ -534,5 +534,5 @@ const SIMCO_RETAIL_MODELO = {"0":{"1":{"buildingLevelsNeededPerUnitPerHour":0.00
 const SIMCO_REALM = 0; // 0 = Magnates
 
 // Bonus por defecto (editables en el panel; se guardan)
-const SIMCO_BONUS_DEFAULT = { levelStore: 1, levelProd: 1, quality: 0, admin: 5.88, prodSpeed: 0, salesSpeed: 2, transporte: 100, feePct: 4 };
+const SIMCO_BONUS_DEFAULT = { levelStore: 1, levelProd: 1, quality: 0, admin: 5.88, prodSpeed: 0, salesSpeed: 0, transporte: 100, feePct: 4 };
 const SIMCO_ECONOMIA_DEFAULT = 2; // se actualiza sola si el juego manda economyState

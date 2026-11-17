@@ -43,13 +43,14 @@ Panel fijo a la derecha, de **250 px** de ancho, a **20 px** del borde (para no 
 
 ### 3.1 Barra de arriba
 - **CONTACTO ▸**: desplegable con el GitHub (wolf-mtwo) y el email del autor.
-- **BONUS ▸**: desplegable que muestra/oculta todos los ajustes (se recuerda abierto o cerrado).
-- **ALMACÉN ▸**: (debajo de BONUS) lista lo que hay en tu almacén con ícono, precio del Exchange y, entre paréntesis, el precio menos el Exchange fee. Ej.: `Seeds 🌱 0,3 (0,288)`. Se carga cuando el juego pide `/api/v3/resources/{companyId}/` (al abrir el Warehouse); el tooltip muestra la cantidad.
-- **ⓘ** (al lado de BONUS): ventana con dónde verificar cada valor en el juego, una prueba rápida contra el Sales calculator y el estado de los datos (estado de la economía, hace cuánto llegaron los precios, la info de retail y los modificadores de producción).
+- **AJUSTES ▸** (SETTINGS): desplegable que muestra/oculta todos los ajustes (se recuerda abierto o cerrado).
+- **ALMACÉN ▸**: (debajo de AJUSTES) lista lo que hay en tu almacén con ícono, precio del Exchange y, entre paréntesis, el precio menos el Exchange fee. Ej.: `Seeds 🌱 0,3 (0,288)`. Se carga cuando el juego pide `/api/v3/resources/{companyId}/` (al abrir el Warehouse); el tooltip muestra la cantidad.
+- **ⓘ** (al lado de AJUSTES): ventana con dónde verificar cada valor en el juego, una prueba rápida contra el Sales calculator y el estado de los datos (estado de la economía, hace cuánto llegaron los precios, la info de retail y los modificadores de producción).
+- **IA ▸**: (debajo de ALMACÉN) *Prompt principal* y *Prompt de actualización*. **Generar** arma un texto con: el prompt principal, `caja` y `deuda` (una línea cada una; `sin_dato` si el juego todavía no las mandó) y una tabla Markdown del stock (`producto`, `kind`, `cantidad`, `precio_exchange`, `precio_menos_fee`, `valor_total`). **Copiar** lo copia al portapapeles. La caja se toma del campo `money` de las respuestas `/companies/` o `/players/`; la deuda, de campos como `debt` o `loan` (sin confirmar). También agrega una tabla `edificios` (`edificio`, `tipo`, `nivel`, `costo_mejora`, `wages_hora`, `wages_hora_con_admin`, `wages_dia_con_admin`): los edificios se leen de la respuesta del juego que trae la lista (objetos con `kind` = letra de edificio y `size`/`level`); wages = sueldo del tipo × nivel (× admin). El costo de mejora sale `sin_dato` si la respuesta no lo trae. El prompt de actualización todavía no se usa.
 - **ES / EN**: cambia el idioma de todo el panel.
 - **ON / OFF**: con OFF la extensión **no hace nada**: no pide nada al servidor, `hook.js` deja de copiar respuestas, no escribe en la consola y desaparecen el cartel de Landscape y el "ON" del ícono. Solo queda el panel con el botón para volver a prenderla.
 
-### 3.2 BONUS (editables, se guardan)
+### 3.2 AJUSTES (editables, se guardan)
 | Campo | Por defecto | Uso |
 |---|---|---|
 | Store level | 1 | Nivel de la tienda (tab Tienda). Multiplica unidades/h y sueldos. |
@@ -57,7 +58,7 @@ Panel fijo a la derecha, de **250 px** de ancho, a **20 px** del borde (para no 
 | Product quality | Q0 | Calidad del producto vendido (solo tab Tienda). |
 | Administration overhead | 5,88% | Se suma a los sueldos. |
 | Production speed | 0% | Bonus de velocidad de producción. |
-| Sales speed | 2% | Bonus de velocidad de venta (nivel de empresa, CMO, recreación). |
+| Sales speed | 0% | Bonus de velocidad de venta (nivel de empresa, CMO, recreación). |
 | Transportation | 100% | 100% Exchange, 50% contratos, 0% uso propio. |
 | Exchange fees | 4% | Comisión que paga el vendedor en el Exchange. Editable; 0% si vendés por contrato. |
 | Server (clima) | — | **Solo lectura.** `sellingSpeedMultiplier` del clima. Solo afecta a los productos de verano. |
@@ -105,6 +106,15 @@ Hora: $221,37 − Transporte 11,55 − Fee 34,1 (4%) = $175,71
 Día:  $5.313 − Transporte 277 − Fee 818 (4%) = $4.217
 ```
 Ojo: el fee es el 4% **del precio de venta**, no de la ganancia. En productos caros con poco margen (oro, autos) se come casi todo.
+
+
+### 3.6 CALC (panel izquierdo)
+Pestaña **CALC** en el borde izquierdo: abre una calculadora de producción (se recuerda abierta o cerrada, las horas y los edificios).
+- **Horas**: cuántas horas querés producir.
+- **+ Edificio**: agrega una fila: tipo de fábrica, nivel (Lv) y clic en el ícono del producto a fabricar. **✕** la quita.
+- **Cargar mis edificios**: reemplaza las filas por tus fábricas (tipo y nivel) si el juego ya mandó la lista de edificios.
+- Cada fila muestra lo producido (`unidades/h × nivel × horas`, con Production speed y el bonus del servidor) y los insumos que necesita.
+- **Total**: lo producido por producto y, por insumo: **necesito** (insumos − lo que producen tus otros edificios), **−N en verde** todo lo que tenés en el almacén y **+N en rojo** lo que hay que comprar para cubrir lo necesario (necesito − stock, mínimo 0), con su costo al precio del Exchange (`*` = algún insumo sin precio). El stock se carga al abrir el Warehouse en el juego.
 
 ---
 

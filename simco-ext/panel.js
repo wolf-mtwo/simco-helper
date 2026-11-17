@@ -29,9 +29,10 @@
     encendido: true,
     fuente: {}, // kind -> 'producido' (si no está, se usa el precio del mercado)
     idioma: 'es',
-    secciones: { contacto: false, bonus: false, almacen: false },  // desplegables abiertos/cerrados
+    secciones: { contacto: false, bonus: false, almacen: false, ia: false },  // desplegables abiertos/cerrados
     feeV: 2,          // versión de la migración del fee (ver arranque)
-    orden: 'hora'   // Producción: 'hora' = $/h amarillo · 'exchange' = $/h celeste (con fee y transporte)
+    orden: 'hora',  // Producción: 'hora' = $/h amarillo · 'exchange' = $/h celeste (con fee y transporte)
+    calc: { abierto: false, horas: 24, filas: [] }  // panel izquierdo CALC: filas = [{ tipo, nivel, kind }]
   };
   const on = () => estado.encendido;
   const modProduccion = new Map(); // kind -> speedModifier (%) vigente
@@ -99,6 +100,19 @@
       .alm-fila .p { flex: none; color: #ffd166; font-weight: 700; }
       .alm-fila .p small { color: #7fd7ff; font-weight: 400; font-size: 11px; }
       .almacen-lista .vacio-ex { font-size: 11px; color: #ccc; }
+      .ia-label { font-size: 11px; color: #ddd; margin: 4px 0 2px; }
+      .ia-campos textarea {
+        display: block; width: 100%; box-sizing: border-box; resize: vertical;
+        padding: 3px 4px; background: transparent; color: #fff;
+        border: 1px solid rgba(255,255,255,.25); border-radius: 4px; font: 11px system-ui, sans-serif;
+      }
+      .ia-campos textarea[hidden] { display: none; }
+      .ia-salida { margin-top: 4px; color: #ffd166 !important; }
+      .ia-botones { display: flex; gap: 4px; margin-top: 4px; }
+      .ia-btn {
+        flex: 1; padding: 3px 0; background: transparent; color: #fff; cursor: pointer; text-shadow: none;
+        border: 1px solid rgba(255,255,255,.35); border-radius: 4px; font: 600 11px system-ui, sans-serif;
+      }
       .bonus-titulo .derecha { display: inline-flex; gap: 4px; }
       .lang {
         font: 700 10px system-ui, sans-serif; padding: 2px 6px; border-radius: 10px;
@@ -212,6 +226,63 @@
       .precios, .ganancia { font-size: 11px; color: #e6e6e6; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .up { color: #4cd07d; } .down { color: #e06767; }
       .vacio { padding: 12px; color: #ddd; }
+      /* ----- panel izquierdo CALC ----- */
+      .calc {
+        position: fixed; top: 0; left: 0; width: ${ANCHO}px; height: 100vh; box-sizing: border-box;
+        background: rgba(12, 15, 19, .6); color: #fff; z-index: 2147483646;
+        text-shadow: 0 0 3px #000, 0 0 2px #000; font: 13px/1.2 system-ui, sans-serif;
+        display: flex; flex-direction: column; transition: transform .2s;
+      }
+      .calc.cerrado { transform: translateX(-${ANCHO}px); }
+      .calc-toggle {
+        position: absolute; right: -24px; top: 50%; width: 24px; height: 56px; padding: 0;
+        background: rgba(12, 15, 19, .6); color: #fff; border: 0; border-radius: 0 6px 6px 0;
+        writing-mode: vertical-rl; font: 700 10px system-ui, sans-serif; letter-spacing: .1em;
+        text-shadow: 0 0 3px #000; cursor: pointer;
+      }
+      .calc-cab {
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,.15);
+      }
+      .calc-titulo { font-weight: 700; letter-spacing: .08em; }
+      .calc-horas { display: flex; align-items: center; gap: 4px; font-size: 12px; }
+      .calc input, .calc select {
+        padding: 2px 4px; background: transparent; color: #fff; text-align: right;
+        border: 1px solid rgba(255,255,255,.25); border-radius: 4px; font: 12px system-ui, sans-serif;
+      }
+      .calc select { text-align: left; }
+      .calc select option { background: #1b1f24; }
+      .calc-h { width: 52px; }
+      .calc-acciones { display: flex; gap: 4px; padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,.15); }
+      .calc-btn {
+        flex: 1; padding: 3px 0; background: transparent; color: #fff; cursor: pointer; text-shadow: none;
+        border: 1px solid rgba(255,255,255,.35); border-radius: 4px; font: 600 11px system-ui, sans-serif;
+      }
+      .calc-btn[disabled] { opacity: .35; cursor: default; }
+      .calc-filas { overflow-y: auto; flex: 1; }
+      .calc-fila { padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,.12); }
+      .calc-fila .cab { display: flex; align-items: center; gap: 4px; }
+      .calc-fila .cab select { flex: 1; min-width: 0; }
+      .calc-fila .cab input { width: 36px; }
+      .calc-fila .quitar { background: transparent; border: 0; color: #e06767; cursor: pointer; font-size: 14px; padding: 0 2px; }
+      .calc-prods { display: flex; flex-wrap: wrap; gap: 2px; margin: 4px 0; }
+      .calc-prod { width: 26px; height: 26px; padding: 1px; border: 1px solid transparent; border-radius: 4px; background: transparent; cursor: pointer; }
+      .calc-prod img { width: 22px; height: 22px; object-fit: contain; }
+      .calc-prod.sel { border-color: #4cd07d; background: rgba(76,208,125,.15); }
+      .calc-res { font-size: 11px; color: #ddd; }
+      .calc-res b { color: #ffd166; }
+      .calc-item { display: flex; align-items: center; gap: 4px; font-size: 11px; padding: 1px 0; }
+      .calc-item img { width: 16px; height: 16px; object-fit: contain; flex: none; }
+      .calc-item .n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .calc-item .q { flex: none; font-weight: 700; }
+      .calc-item .q.falta { color: #e06767; } .calc-item .q.sobra { color: #4cd07d; }
+      .calc-item .c { flex: none; color: #7fd7ff; width: 54px; text-align: right; }
+      .calc-total .calc-item .q { min-width: 34px; text-align: right; }
+      .calc-total { padding: 6px 8px; border-top: 1px solid rgba(255,255,255,.25); max-height: 45vh; overflow-y: auto; }
+      .calc-total .sub { color: #aaa; font-size: 10px; letter-spacing: .06em; margin: 4px 0 2px; }
+      .calc-total .suma { display: flex; justify-content: space-between; font-weight: 700; margin-top: 4px; font-size: 12px; }
+      .calc .vacio-ex { font-size: 11px; color: #ccc; padding: 6px 8px; }
+
       .tip {
         position: fixed; z-index: 2147483647; pointer-events: none; max-width: 320px;
         background: #000; color: #fff; border: 1px solid rgba(255,255,255,.25); border-radius: 6px;
@@ -229,7 +300,7 @@
           <a href="https://github.com/wolf-mtwo" target="_blank" rel="noopener">GitHub: wolf-mtwo</a>
           <a href="mailto:wolf.mtwo@outlook.com">wolf.mtwo@outlook.com</a>
         </div>
-        <div class="bonus-drop"><button class="bonus-toggle sec-toggle" data-sec="bonus" data-i18n-title="bonusToggle"><span class="flecha">▸</span> BONUS</button><button class="btn-info" data-i18n-title="infoTitle">i</button></div>
+        <div class="bonus-drop"><button class="bonus-toggle sec-toggle" data-sec="bonus" data-i18n-title="bonusToggle"><span class="flecha">▸</span> <span data-i18n="settings">SETTINGS</span></button><button class="btn-info" data-i18n-title="infoTitle">i</button></div>
         <div class="sec-campos bonus-campos">
         <label><span data-i18n="levelStore">Store level</span>
           <span class="campo"><input type="number" step="1" min="1" data-k="levelStore"> </span></label>
@@ -254,11 +325,36 @@
         </div>
         <div class="bonus-drop"><button class="bonus-toggle sec-toggle" data-sec="almacen"><span class="flecha">▸</span> <span data-i18n="warehouse">WAREHOUSE</span></button></div>
         <div class="sec-campos almacen-lista"></div>
+        <div class="bonus-drop"><button class="bonus-toggle sec-toggle" data-sec="ia"><span class="flecha">▸</span> <span data-i18n="ia">IA</span></button></div>
+        <div class="sec-campos ia-campos">
+          <div class="ia-label" data-i18n="mainPrompt">Main prompt</div>
+          <textarea class="ia-main" rows="3"></textarea>
+          <div class="ia-label" data-i18n="updatePrompt">Update prompt</div>
+          <textarea class="ia-update" rows="3"></textarea>
+          <div class="ia-botones">
+            <button class="ia-btn ia-generar" data-i18n="generate">Generate</button>
+            <button class="ia-btn ia-copiar" data-i18n="copy">Copy</button>
+          </div>
+          <textarea class="ia-salida" rows="6" readonly hidden></textarea>
+        </div>
       </div>
       <div class="tabs"></div>
       <div class="edificios"></div>
       <div class="lista"><div class="vacio" data-i18n="waiting">Esperando precios…</div></div>
       <div class="dialogo" hidden></div>
+    </div>
+    <div class="calc cerrado">
+      <button class="calc-toggle" data-i18n-title="calcTitle">CALC</button>
+      <div class="calc-cab">
+        <span class="calc-titulo">CALC</span>
+        <label class="calc-horas"><span data-i18n="hours">Horas</span> <input type="number" min="0" step="1" class="calc-h"></label>
+      </div>
+      <div class="calc-acciones">
+        <button class="calc-btn calc-add" data-i18n="addBuilding">+ Edificio</button>
+        <button class="calc-btn calc-mios" data-i18n="loadMine">Cargar mis edificios</button>
+      </div>
+      <div class="calc-filas"></div>
+      <div class="calc-total"></div>
     </div>`;
 
   const $panel = root.querySelector('.panel');
@@ -274,8 +370,11 @@
   const $extra = root.querySelectorAll('.bonus [data-k2]');
   const $server = root.querySelector('.bonus input.fijo');
   const $secToggles = root.querySelectorAll('.sec-toggle');
-  const $secCampos = { contacto: root.querySelector('.contacto-campos'), bonus: root.querySelector('.bonus-campos'), almacen: root.querySelector('.almacen-lista') };
+  const $secCampos = { contacto: root.querySelector('.contacto-campos'), bonus: root.querySelector('.bonus-campos'), almacen: root.querySelector('.almacen-lista'), ia: root.querySelector('.ia-campos') };
   const $almacen = $secCampos.almacen;
+  const $iaMain = root.querySelector('.ia-main');
+  const $iaUpdate = root.querySelector('.ia-update');
+  const $iaSalida = root.querySelector('.ia-salida');
   root.querySelector('.ext-nombre').textContent = chrome.runtime.getManifest().name;
   const $tip = root.querySelector('.tip');
 
@@ -565,6 +664,7 @@
 
   function renderLista() {
     renderAlmacen();
+    renderCalc();
     if (!on()) { $lista.innerHTML = `<div class="vacio">${T('off')}</div>`; return; }
     if (!ticker.size) return;
     const base = baseImagenes();
@@ -810,7 +910,129 @@
     if (infoAbierto) abrirInfo();
   };
 
+  // ---------- CALC (panel izquierdo) ----------
+  // Por cada edificio: producto elegido × unidades/h × horas = producido, y los insumos que necesita.
+  // Total: insumos necesarios − lo que producen tus otros edificios = lo que falta comprar.
+  const $calc = root.querySelector('.calc');
+  const $calcH = root.querySelector('.calc-h');
+  const $calcFilas = root.querySelector('.calc-filas');
+  const $calcTotal = root.querySelector('.calc-total');
+  const $calcMios = root.querySelector('.calc-mios');
+
+  const imgDe = (kind) => { const t = ticker.get(kind); return t ? t.image : (SIMCO_RECETAS[kind] && SIMCO_RECETAS[kind].img); };
+  const nombreDe = (kind) => { const i = imgDe(kind); return i ? nombreDesdeImagen(i) : `kind ${kind}`; };
+  const fabricaDe = (tipo) => SIMCO_FACTORIES.find(f => String(f.id) === String(tipo));
+
+  function calcFila(f) {
+    const horas = Math.max(0, Number(estado.calc.horas) || 0);
+    const uh = f.kind != null ? unidadesHoraProduccion(f.kind, true) : null;
+    if (!uh) return null;
+    const producido = uh * Math.max(1, f.nivel || 1) * horas;
+    const insumos = Object.entries(SIMCO_RECETAS[f.kind].de).map(([k, q]) => ({ kind: Number(k), cant: q * producido }));
+    return { producido, uh: uh * Math.max(1, f.nivel || 1), insumos };
+  }
+
+  function itemHtml(base, kind, cant, clase = '', costo = null) {
+    const i = imgDe(kind);
+    return `<div class="calc-item">${i ? `<img src="${base + i}">` : ''}<span class="n">${nombreDe(kind)}</span>` +
+      `<span class="q ${clase}">${fmt(Math.round(cant * 100) / 100)}</span>` +
+      (costo == null ? '' : `<span class="c">$${fmt(Math.round(costo))}</span>`) + `</div>`;
+  }
+
+  function renderCalc() {
+    $calc.classList.toggle('cerrado', !estado.calc.abierto);
+    if (!estado.calc.abierto) return;
+    // No redibujar mientras escribís (se perdería el foco)
+    if (root.activeElement && $calc.contains(root.activeElement) && root.activeElement.tagName === 'INPUT') return;
+    $calcH.value = estado.calc.horas;
+    $calcMios.disabled = !edificios.some(e => fabricaDe(e.kind));
+    const base = baseImagenes();
+
+    $calcFilas.innerHTML = '';
+    if (!estado.calc.filas.length) $calcFilas.innerHTML = `<div class="vacio-ex">${T('calcEmpty')}</div>`;
+    estado.calc.filas.forEach((f, idx) => {
+      const fab = fabricaDe(f.tipo);
+      const d = document.createElement('div');
+      d.className = 'calc-fila';
+      const opciones = SIMCO_FACTORIES.map(x => `<option value="${x.id}" ${String(x.id) === String(f.tipo) ? 'selected' : ''}>${x.icon} ${x.name}</option>`).join('');
+      const prods = fab ? fab.kinds.filter(k => SIMCO_RECETAS[k] && SIMCO_RECETAS[k].raw).map(k => {
+        const i = imgDe(k);
+        return `<button class="calc-prod ${k === f.kind ? 'sel' : ''}" data-k="${k}" title="${nombreDe(k)}">${i ? `<img src="${base + i}">` : k}</button>`;
+      }).join('') : '';
+      const r = calcFila(f);
+      let res = `<div class="calc-res">${T('calcPick')}</div>`;
+      if (r) {
+        res = `<div class="calc-res">${nombreDe(f.kind)}: <b>${fmt(Math.round(r.producido * 100) / 100)}</b> (${fmt(Math.round(r.uh * 100) / 100)} u/h)</div>`;
+        res += r.insumos.length ? `<div class="calc-res">${T('calcNeeds')}:</div>` + r.insumos.map(x => itemHtml(base, x.kind, x.cant)).join('')
+                                : `<div class="calc-res">${T('noInputs')}</div>`;
+      }
+      d.innerHTML = `<div class="cab"><select class="tipo">${opciones}</select>` +
+        `<span>Lv</span><input type="number" min="1" step="1" class="nivel" value="${f.nivel || 1}">` +
+        `<button class="quitar" title="${T('remove')}">✕</button></div>` +
+        `<div class="calc-prods">${prods}</div>${res}`;
+      d.querySelector('.tipo').onchange = (e) => { f.tipo = e.target.value; f.kind = null; guardar(); renderCalc(); };
+      const niv = d.querySelector('.nivel');
+      niv.addEventListener('keydown', e => e.stopPropagation());
+      niv.addEventListener('change', () => { f.nivel = Math.max(1, parseInt(niv.value, 10) || 1); guardar(); niv.blur(); renderCalc(); });
+      d.querySelector('.quitar').onclick = () => { estado.calc.filas.splice(idx, 1); guardar(); renderCalc(); };
+      d.querySelectorAll('.calc-prod').forEach(b => { b.onclick = () => { f.kind = Number(b.dataset.k); guardar(); renderCalc(); }; });
+      $calcFilas.appendChild(d);
+    });
+
+    // Totales
+    const producido = new Map(), necesario = new Map();
+    for (const f of estado.calc.filas) {
+      const r = calcFila(f);
+      if (!r) continue;
+      producido.set(f.kind, (producido.get(f.kind) || 0) + r.producido);
+      for (const x of r.insumos) necesario.set(x.kind, (necesario.get(x.kind) || 0) + x.cant);
+    }
+    if (!producido.size) { $calcTotal.innerHTML = ''; return; }
+    let html = `<div class="sub">${T('calcTotalProduced')}</div>`;
+    html += [...producido.entries()].map(([k, c]) => itemHtml(base, k, c, 'sobra')).join('');
+    let costoTotal = 0, sinPrecio = false;
+    if (necesario.size) {
+      html += `<div class="sub">${T('calcTotalNeeded')}</div>`;
+      html += [...necesario.entries()].map(([k, c]) => {
+        // necesito = insumos − lo que producen tus edificios; luego se descuenta el stock del almacén
+        const necesito = Math.max(0, c - (producido.get(k) || 0));
+        const enStock = almacen.get(k) || 0;                 // todo lo que hay en el almacén
+        const comprar = Math.max(0, necesito - enStock);      // lo que falta para cubrir lo necesario
+        const t = ticker.get(k);
+        if (comprar > 0) { if (t) costoTotal += comprar * t.price; else sinPrecio = true; }
+        const r2 = (n) => fmt(Math.round(n * 100) / 100);
+        const i = imgDe(k);
+        return `<div class="calc-item" title="${T('calcRowTitle')}">${i ? `<img src="${base + i}">` : ''}<span class="n">${nombreDe(k)}</span>` +
+          `<span class="q">${r2(necesito)}</span>` +
+          `<span class="q sobra">${enStock > 0 ? '−' + r2(enStock) : ''}</span>` +
+          `<span class="q falta">${comprar > 0 ? '+' + r2(comprar) : ''}</span>` +
+          `<span class="c">${comprar > 0 && t ? '$' + fmt(Math.round(comprar * t.price)) : ''}</span></div>`;
+      }).join('');
+      if (!almacen.size) html += `<div class="vacio-ex" style="padding:2px 0">${T('whEmpty')}</div>`;
+      html += `<div class="suma"><span>${T('calcBuyCost')}</span><span>$${fmt(Math.round(costoTotal))}${sinPrecio ? ' *' : ''}</span></div>`;
+    }
+    $calcTotal.innerHTML = html;
+  }
+
+  root.querySelector('.calc-toggle').onclick = () => { estado.calc.abierto = !estado.calc.abierto; guardar(); renderCalc(); };
+  $calcH.addEventListener('keydown', e => e.stopPropagation());
+  $calcH.addEventListener('change', () => {
+    estado.calc.horas = Math.max(0, Number($calcH.value) || 0);
+    guardar(); $calcH.blur(); renderCalc();
+  });
+  root.querySelector('.calc-add').onclick = () => {
+    estado.calc.filas.push({ tipo: SIMCO_FACTORIES[0].id, nivel: 1, kind: null });
+    guardar(); renderCalc();
+  };
+  $calcMios.onclick = () => {
+    const mios = edificios.filter(e => fabricaDe(e.kind));
+    if (!mios.length) return;
+    estado.calc.filas = mios.map(e => ({ tipo: e.kind, nivel: e.nivel, kind: null }));
+    guardar(); renderCalc();
+  };
+
   function renderTodo() {
+    renderCalc();
     aplicarIdioma();
     renderPower();
     renderTabs();
@@ -823,6 +1045,20 @@
   $secToggles.forEach(b => {
     b.onclick = () => { estado.secciones[b.dataset.sec] = !estado.secciones[b.dataset.sec]; guardar(); renderBonus(); };
   });
+  // IA: Generar arma el texto; Copiar lo copia al portapapeles.
+  [$iaMain, $iaUpdate].forEach(el => el.addEventListener('keydown', e => e.stopPropagation()));
+  root.querySelector('.ia-generar').onclick = () => {
+    $iaSalida.value = generarTexto();
+    $iaSalida.hidden = false;
+  };
+  root.querySelector('.ia-copiar').onclick = async (e) => {
+    if ($iaSalida.hidden) { $iaSalida.value = generarTexto(); $iaSalida.hidden = false; }
+    const btn = e.currentTarget;
+    try { await navigator.clipboard.writeText($iaSalida.value); }
+    catch { $iaSalida.select(); document.execCommand('copy'); }
+    btn.textContent = T('copied');
+    setTimeout(() => { btn.textContent = T('copy'); }, 1200);
+  };
   $info.onclick = (e) => { e.stopPropagation(); $dialogo.hidden || dialogoKind !== null ? abrirInfo() : cerrarDialogo(); };
   $extra.forEach(el => {
     el.addEventListener('change', () => {
@@ -863,6 +1099,7 @@
       almacen.set(k, (almacen.get(k) || 0) + cant);
     }
     console.log(`[SimCo Helper] Almacén cargado: ${almacen.size} productos`);
+    renderCalc();
     renderAlmacen();
   }
 
@@ -884,6 +1121,8 @@
       if (/\/production-modifiers\//.test(msg.url)) cargarModificadores(msg.data);
       if (/\/api\/v\d+\/resources\/\d+\/?(\?|$)/.test(msg.url)) cargarAlmacen(msg.data);
       buscarEconomia(msg.data);
+      buscarFinanzas(msg.data, msg.url);
+      buscarEdificios(msg.data, msg.url);
       if (/\/weather\//.test(msg.url) && msg.data && typeof msg.data.sellingSpeedMultiplier === 'number') {
         estado.server = msg.data.sellingSpeedMultiplier;
         guardar();
@@ -940,6 +1179,114 @@
   }
 
   // Si alguna respuesta del juego trae "economyState", la usamos (0, 1 o 2).
+  // Caja y deuda de la compañía: se leen de las respuestas que pide el juego
+  // (/companies/... o /players/me/...). Buscamos campos con esos nombres.
+  const finanzas = { caja: null, deuda: null, cajaUrl: '', deudaUrl: '' };
+  const CLAVES_DEUDA = ['debt', 'loan', 'loans', 'totalDebt', 'debtAmount'];
+  function buscarFinanzas(data, url, prof = 0) {
+    if (!data || typeof data !== 'object' || prof > 4) return;
+    if (Array.isArray(data)) return;
+    if (typeof data.money === 'number' && /\/(companies|players)\//.test(url)) {
+      if (finanzas.caja !== data.money) console.log('[SimCo Helper] Caja:', data.money, url);
+      finanzas.caja = data.money; finanzas.cajaUrl = url;
+    }
+    for (const k of CLAVES_DEUDA) {
+      if (typeof data[k] === 'number') {
+        if (finanzas.deuda !== data[k]) console.log(`[SimCo Helper] Deuda (${k}):`, data[k], url);
+        finanzas.deuda = data[k]; finanzas.deudaUrl = url;
+      }
+    }
+    for (const v of Object.values(data)) if (v && typeof v === 'object') buscarFinanzas(v, url, prof + 1);
+  }
+
+  // Edificios de la compañía: se leen de cualquier respuesta del juego que traiga una lista
+  // de objetos con `kind` = letra de edificio conocida y `size`/`level` numérico.
+  const TIPOS_EDIFICIO = new Map([...SIMCO_STORES, ...SIMCO_FACTORIES].map(e => [String(e.id), e]));
+  const CLAVES_COSTO_MEJORA = ['upgradeCost', 'upgrade_cost', 'costToUpgrade', 'nextLevelCost', 'upgradePrice'];
+  let edificios = [];
+  function esEdificio(o) {
+    if (!o || typeof o !== 'object') return false;
+    const k = o.kind ?? o.buildingKind;
+    const nivel = o.size ?? o.level;
+    return typeof k === 'string' && TIPOS_EDIFICIO.has(k) && typeof nivel === 'number';
+  }
+  function buscarEdificios(data, url, prof = 0) {
+    if (!data || typeof data !== 'object' || prof > 2) return;
+    if (Array.isArray(data)) {
+      const lista = data.filter(esEdificio);
+      if (lista.length && lista.length >= data.length / 2) {
+        edificios = lista.map(o => {
+          const k = o.kind ?? o.buildingKind;
+          const costo = CLAVES_COSTO_MEJORA.map(c => o[c]).find(v => typeof v === 'number');
+          return { id: o.id, kind: k, nivel: o.size ?? o.level, nombre: o.name, costoMejora: costo ?? null };
+        });
+        console.log(`[SimCo Helper] Edificios cargados: ${edificios.length} (${url})`, data.find(esEdificio));
+        renderCalc();
+        return;
+      }
+    }
+    for (const v of Object.values(data)) if (v && typeof v === 'object') buscarEdificios(v, url, prof + 1);
+  }
+
+  function tablaEdificios() {
+    if (!edificios.length) return 'sin_dato (abrí tu mapa / la lista de edificios en el juego)';
+    const cols = ['edificio', 'tipo', 'nivel', 'costo_mejora', 'wages_hora', 'wages_hora_con_admin', 'wages_dia_con_admin'];
+    const lineas = [`| ${cols.join(' | ')} |`, `|---|---|${cols.slice(2).map(() => '---:').join('|')}|`];
+    const filas = edificios.map(e => {
+      const tipo = TIPOS_EDIFICIO.get(e.kind);
+      const hora = tipo.sueldo * e.nivel;
+      return [e.nombre || tipo.name, tipo.name, e.nivel,
+        e.costoMejora == null ? 'sin_dato' : num(e.costoMejora),
+        num(hora), num(hora * adminMult()), num(hora * adminMult() * 24)];
+    }).sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+    for (const f of filas) lineas.push(`| ${f.map(celda).join(' | ')} |`);
+    return lineas.join('\n');
+  }
+
+  // ---------- IA: arma el texto (prompt + datos) ----------
+  const num = (n, d = 2) => (Number.isFinite(n) ? String(Math.round(n * 10 ** d) / 10 ** d) : '');
+  const celda = (v) => String(v ?? '').replace(/\|/g, '\\|');
+
+  function tablaStock() {
+    if (!almacen.size) return T('whEmpty');
+    const filas = [...almacen.entries()].map(([kind, cant]) => {
+      const t = ticker.get(kind);
+      const img = t ? t.image : (SIMCO_RECETAS[kind] && SIMCO_RECETAS[kind].img);
+      const precio = t ? t.price : null;
+      return {
+        producto: img ? nombreDesdeImagen(img) : `kind ${kind}`,
+        kind,
+        cantidad: cant,
+        precio_exchange: precio,
+        precio_menos_fee: precio == null ? null : precio * (1 - comision()),
+        valor_total: precio == null ? null : precio * cant
+      };
+    }).sort((a, b) => (b.valor_total ?? -1) - (a.valor_total ?? -1));
+    const cols = ['producto', 'kind', 'cantidad', 'precio_exchange', 'precio_menos_fee', 'valor_total'];
+    const der = new Set(['kind', 'cantidad', 'precio_exchange', 'precio_menos_fee', 'valor_total']);
+    const lineas = [
+      `| ${cols.join(' | ')} |`,
+      `|${cols.map(c => (der.has(c) ? '---:' : '---')).join('|')}|`
+    ];
+    for (const f of filas) {
+      lineas.push(`| ${cols.map(c => celda(typeof f[c] === 'number' && c !== 'kind' && c !== 'cantidad' ? num(f[c], 3) : f[c])).join(' | ')} |`);
+    }
+    return lineas.join('\n');
+  }
+
+  function generarTexto() {
+    const partes = [];
+    const main = $iaMain.value.trim();
+    if (main) partes.push(main);
+    partes.push([
+      `caja: ${finanzas.caja == null ? 'sin_dato' : num(finanzas.caja)}`,
+      `deuda: ${finanzas.deuda == null ? 'sin_dato' : num(finanzas.deuda)}`
+    ].join('\n'));
+    partes.push('## stock_actual\n\n' + tablaStock());
+    partes.push('## edificios\n\n' + tablaEdificios());
+    return partes.join('\n\n');
+  }
+
   function buscarEconomia(data, prof = 0) {
     if (!data || typeof data !== 'object' || prof > 3) return;
     if (typeof data.economyState === 'number' && SIMCO_C.SALARY_MID[data.economyState] !== undefined) {
@@ -997,6 +1344,11 @@
       if (g.secciones && typeof g.secciones === 'object') Object.assign(estado.secciones, g.secciones);
       else if (typeof g.bonusAbierto === 'boolean') estado.secciones.bonus = g.bonusAbierto;
       if (typeof g.server === 'number') estado.server = g.server;
+      if (g.calc && typeof g.calc === 'object') {
+        if (typeof g.calc.abierto === 'boolean') estado.calc.abierto = g.calc.abierto;
+        if (Number.isFinite(g.calc.horas)) estado.calc.horas = g.calc.horas;
+        if (Array.isArray(g.calc.filas)) estado.calc.filas = g.calc.filas.filter(f => f && fabricaDe(f.tipo));
+      }
     }
     if (!estado.abierto) {
       $panel.classList.add('cerrado');
