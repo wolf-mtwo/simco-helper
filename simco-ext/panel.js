@@ -28,6 +28,7 @@
     },
     bonus: { ...SIMCO_BONUS_DEFAULT },
     server: null,          // weather sellingSpeedMultiplier (not editable)
+    transport_price: null, // last Transport (kind 13) price seen on the Exchange, kept after a reload
     economy: SIMCO_ECONOMY_DEFAULT,
     enabled: true,
     source: {},            // kind -> 'produced' (if missing, the market price is used)
@@ -110,9 +111,11 @@
         padding: 3px 4px; background: transparent; color: #fff;
         border: 1px solid rgba(255,255,255,.25); border-radius: 4px; font: 11px system-ui, sans-serif;
       }
-      .ai_body textarea[hidden] { display: none; }
-      .ai_output { margin-top: 4px; color: #ffd166 !important; }
+      .ai_body textarea:disabled { opacity: 0.5; cursor: not-allowed; }
       .ai_buttons { display: flex; gap: 4px; margin-top: 4px; }
+      .ai_hint { font-size: 10px; color: #aaa; margin-top: 3px; line-height: 1.3; }
+      .ai_warning { font-size: 11px; color: #ff6b6b; margin-top: 3px; line-height: 1.3; }
+      .ai_warning[hidden] { display: none; }
       .ai_btn {
         flex: 1; padding: 3px 0; background: transparent; color: #fff; cursor: pointer; text-shadow: none;
         border: 1px solid rgba(255,255,255,.35); border-radius: 4px; font: 600 11px system-ui, sans-serif;
@@ -315,9 +318,9 @@
         <label><span data-i18n="admin">Administration overhead</span>
           <span class="field"><input type="number" step="0.01" data-key="admin">%</span></label>
         <label><span data-i18n="prod_speed">Production speed</span>
-          <span class="field"><input type="number" step="0.01" data-key="prod_speed">%</span></label>
+          <span class="field"><input type="number" step="1" data-key="prod_speed">%</span></label>
         <label><span data-i18n="sales_speed">Sales speed</span>
-          <span class="field"><input type="number" step="0.01" data-key="sales_speed">%</span></label>
+          <span class="field"><input type="number" step="1" data-key="sales_speed">%</span></label>
         <label><span data-i18n="transport">Transportation</span>
           <span class="field"><select class="transport_select">
             <option value="100">100%</option><option value="50">50%</option><option value="0">0%</option>
@@ -332,19 +335,18 @@
         <div class="drop_row"><button class="drop_toggle" data-sec="ai"><span class="arrow">▸</span> <span data-i18n="ai">AI</span></button></div>
         <div class="sec_body ai_body">
           <div class="ai_label" data-i18n="main_prompt">Main prompt</div>
-          <textarea class="ai_main" rows="3"></textarea>
-          <div class="ai_label" data-i18n="update_prompt">Update prompt</div>
-          <textarea class="ai_update" rows="3"></textarea>
+          <textarea class="ai_main" rows="3" disabled></textarea>
           <div class="ai_buttons">
             <button class="ai_btn ai_generate" data-i18n="generate">Generate</button>
             <button class="ai_btn ai_copy" data-i18n="copy">Copy</button>
           </div>
-          <textarea class="ai_output" rows="6" readonly hidden></textarea>
+          <div class="ai_warning" hidden></div>
+          <div class="ai_hint" data-i18n="ai_hint">Copy this prompt and paste it into an AI (ChatGPT, Claude, Gemini…) to get the analysis.</div>
         </div>
       </div>
       <div class="tabs"></div>
       <div class="buildings"></div>
-      <div class="list"><div class="empty" data-i18n="waiting">Waiting for prices…</div></div>
+      <div class="list"><div class="empty" data-i18n="waiting">Waiting for prices… Navigate to EXCHANGE to load all current prices.</div></div>
       <div class="dialog" hidden></div>
     </div>
     <div class="calc closed">
@@ -382,8 +384,7 @@
   };
   const $warehouse = $sec_bodies.warehouse;
   const $ai_main = root.querySelector('.ai_main');
-  const $ai_update = root.querySelector('.ai_update');
-  const $ai_output = root.querySelector('.ai_output');
+  const $ai_warning = root.querySelector('.ai_warning');
   root.querySelector('.ext_name').textContent = chrome.runtime.getManifest().name;
   const $tip = root.querySelector('.tip');
 
@@ -539,11 +540,17 @@
     return t ? t.price : null;
   }
 
+  // Transport (kind 13): live Exchange price, or the last one seen (saved copy, not a request).
+  const transport_price = () => ticker.get(13)?.price ?? state.transport_price ?? null;
+  function remember_transport() {
+    const t = ticker.get(13);
+    if (t && typeof t.price === 'number' && t.price !== state.transport_price) { state.transport_price = t.price; save_state(); }
+  }
   const transport_factor = () => (state.bonus.transport ?? 100) / 100;
   const fee_rate = () => Math.min(Math.max(state.bonus.fee_pct ?? SIMCO_C.EXCHANGE_FEE * 100, 0), 100) / 100;
   function transport_cost(kind) {
     const recipe = SIMCO_RECIPES[kind];
-    return (ticker.get(13) || { price: 0 }).price * ((recipe && recipe.transport_units) || 0) * transport_factor();
+    return (transport_price() || 0) * ((recipe && recipe.transport_units) || 0) * transport_factor();
   }
 
   // Production: make it with bought inputs and sell it on the Exchange.
@@ -706,7 +713,8 @@
       row.className = 'row';
       const g = profit(t.kind);
       if (g && state.tab === 'store') {
-        row.title = `Worker wages: $${fmt(Math.round(g.worker_hour))}/hour · Admin: $${round2(g.admin_hour)}/hour\n` +
+        row.title = `${translate('exchange_price')}: ${round2(t.price)}\n` +
+          `Worker wages: $${fmt(Math.round(g.worker_hour))}/hour · Admin: $${round2(g.admin_hour)}/hour\n` +
           `${translate('product_cost')}: ${round2(g.cost)} (${state.source[t.kind] === 'produced' ? translate('src_produced') : translate('src_market')})\n` +
           `${translate('avg_retail')}: ${fmt(retail.get(t.kind).average_price)}\n` +
           (g.optimal ? `${translate('optimal')}: ${round2(g.optimal.price)} → $/h ${fmt(Math.round(g.optimal.hour))}\n` : '') +
@@ -723,12 +731,12 @@
           return `${label}: $${round2(gross)} − ${translate('transport_word')} ${round2(tr)} − Fee ${round2(fe)} (${Math.round(fee_rate() * 100)}%) = $${round2(gross - tr - fe)}`;
         };
         row.title =
-          `Worker wages: $${fmt(Math.round(g.worker_u * g.uh))}/hour · Admin: $${round2(g.admin_u * g.uh)}/hour\n` +
           `${translate('exchange_price')}:   ${round2(t.price)}\n` +
           `− ${translate('inputs')}:          −${round2(g.inputs)}\n` +
           `− Worker:           −${round2(g.worker_u)}\n` +
           `− Admin:            −${round2(g.admin_u)}\n` +
           `= ${translate('net_profit')}:    ${round2(t.price - g.cost_u)} ${translate('per_unit')} × ${fmt(Math.round(g.uh * 10) / 10)} u/h\n` +
+          `Worker wages: $${fmt(Math.round(g.worker_u * g.uh))}/hour · Admin: $${round2(g.admin_u * g.uh)}/hour\n` +
           summary(translate('hour'), 1) + '\n' +
           summary(translate('day'), 24) +
           (production_mods.get(t.kind) ? `\n${translate('server_bonus')}: ${production_mods.get(t.kind)}%` : '');
@@ -1055,17 +1063,40 @@
   $sec_toggles.forEach(b => {
     b.onclick = () => { state.sections[b.dataset.sec] = !state.sections[b.dataset.sec]; save_state(); render_settings(); };
   });
-  // AI: Generate builds the text; Copy copies it to the clipboard.
-  [$ai_main, $ai_update].forEach(el => el.addEventListener('keydown', e => e.stopPropagation()));
-  root.querySelector('.ai_generate').onclick = () => {
-    $ai_output.value = generate_text();
-    $ai_output.hidden = false;
-  };
+  // AI: the main prompt stays disabled until the first Generate, which fills it with the base prompt
+  // (editable afterwards). Copy builds the text (prompt + data) and copies it to the clipboard.
+  $ai_main.addEventListener('keydown', e => e.stopPropagation());
+  // The text needs the warehouse and the Exchange prices: both arrive only when the player opens them in the game.
+  function ai_data_ready() {
+    const missing = [];
+    if (!warehouse_loaded) missing.push('WAREHOUSE');
+    if (!last_ticker) missing.push('EXCHANGE');
+    else if (transport_price() == null) missing.push('EXCHANGE → Transport');
+    $ai_warning.textContent = missing.length ? translate('ai_need_data', { missing: missing.join(' + ') }) : '';
+    $ai_warning.hidden = !missing.length;
+    return !missing.length;
+  }
+  function run_generate() {
+    if (!ai_data_ready()) return false;
+    if (!$ai_main.disabled) return true;
+    if (!$ai_main.value.trim()) $ai_main.value = base_prompt();
+    $ai_main.disabled = false;
+    return true;
+  }
+  root.querySelector('.ai_generate').onclick = run_generate;
   root.querySelector('.ai_copy').onclick = async (e) => {
-    if ($ai_output.hidden) { $ai_output.value = generate_text(); $ai_output.hidden = false; }
+    if (!run_generate()) return;
+    const text = generate_text();
     const btn = e.currentTarget;
-    try { await navigator.clipboard.writeText($ai_output.value); }
-    catch { $ai_output.select(); document.execCommand('copy'); }
+    try { await navigator.clipboard.writeText(text); }
+    catch {
+      const tmp = document.createElement('textarea');
+      tmp.value = text;
+      root.appendChild(tmp);
+      tmp.select();
+      document.execCommand('copy');
+      tmp.remove();
+    }
     btn.textContent = translate('copied');
     setTimeout(() => { btn.textContent = translate('copy'); }, 1200);
   };
@@ -1098,12 +1129,14 @@
 
   // ---------- data (only what the game asks for) ----------
   let last_ticker = 0;     // when the last ticker from the game arrived
+  let warehouse_loaded = false;  // true once the game sent the warehouse (it can be empty)
   let retail_loaded = 0;   // when the last retail info arrived
 
   // Warehouse (GET /api/v3/resources/{companyId}/, requested by the game): adds up amounts per product.
   function load_warehouse(list) {
     if (!Array.isArray(list)) return;
     warehouse.clear();
+    warehouse_loaded = true;
     for (const r of list) {
       const k = r && (typeof r.kind === 'number' ? r.kind : r.kind && (r.kind.db_letter ?? r.kind.dbLetter ?? r.kind.kind));
       const amount = Number(r && (r.amount ?? r.quantity));
@@ -1113,6 +1146,7 @@
     console.log(`[SimCo Helper] Warehouse loaded: ${warehouse.size} products`);
     render_calc();
     render_warehouse();
+    if (!$ai_warning.hidden) ai_data_ready();
   }
 
   function load_ticker(list) {
@@ -1122,9 +1156,31 @@
       if (r.image) image_cache.set(r.kind, r.image);
     }
     last_ticker = Date.now();
+    remember_transport();
     // Local copy of kind -> image (not a request) so icons show after a reload before the game sends the ticker again.
     chrome.storage.local.set({ simco_images: Object.fromEntries(image_cache) });
     console.log(`[SimCo Helper] Ticker loaded: ${list.length} products`);
+    render_list();
+    render_calc();
+    if (!$ai_warning.hidden) ai_data_ready();
+  }
+
+  // Market offers of one product (GET /api/v3/market/{realm}/{kind}/, requested by the game when you open its market page).
+  // The cheapest offer updates that product's price, like the ticker does.
+  function load_market(url, list) {
+    if (!Array.isArray(list)) return;
+    const m = url.match(/\/market\/\d+\/(\d+)\/?(\?|$)/);
+    if (!m) return;
+    const kind = Number(m[1]);
+    const prices = list.filter(o => o && o.kind === kind && typeof o.price === 'number').map(o => o.price);
+    if (!prices.length) return;
+    const price = Math.min(...prices);
+    const old = ticker.get(kind);
+    if (old && old.price === price) return;
+    ticker.set(kind, { ...(old || { kind, image: image_cache.get(kind) }), price, is_up: old ? price > old.price : false });
+    console.log(`[SimCo Helper] Market price ${name_of(kind)}: ${price}`);
+    remember_transport();
+    if (!$ai_warning.hidden) ai_data_ready();
     render_list();
     render_calc();
   }
@@ -1203,7 +1259,6 @@
   // Company buildings: read from any game response with a list of objects
   // whose `kind` is a known building letter and `size`/`level` is a number.
   const BUILDING_TYPES = new Map([...SIMCO_STORES, ...SIMCO_FACTORIES].map(e => [String(e.id), e]));
-  const UPGRADE_COST_KEYS = ['upgradeCost', 'upgrade_cost', 'costToUpgrade', 'nextLevelCost', 'upgradePrice'];
   let my_buildings = [];
   function is_building(o) {
     if (!o || typeof o !== 'object') return false;
@@ -1218,8 +1273,7 @@
       if (list.length && list.length >= data.length / 2) {
         my_buildings = list.map(o => {
           const k = o.kind ?? o.buildingKind;
-          const cost = UPGRADE_COST_KEYS.map(c => o[c]).find(v => typeof v === 'number');
-          return { id: o.id, kind: k, level: o.size ?? o.level, name: o.name, upgrade_cost: cost ?? null };
+          return { id: o.id, kind: k, level: o.size ?? o.level, name: o.name };
         });
         console.log(`[SimCo Helper] Buildings loaded: ${my_buildings.length} (${url})`, data.find(is_building));
         render_calc();
@@ -1234,6 +1288,7 @@
     try {
       const msg = JSON.parse(e.detail);
       if (/\/market-ticker\//.test(msg.url)) load_ticker(msg.data);
+      if (/\/api\/v\d+\/market\/\d+\/\d+\/?(\?|$)/.test(msg.url)) load_market(msg.url, msg.data);
       if (/\/resources-retail-info\//.test(msg.url)) load_retail(msg.data);
       if (/\/production-modifiers\//.test(msg.url)) load_modifiers(msg.data);
       if (/\/api\/v\d+\/resources\/\d+\/?(\?|$)/.test(msg.url)) load_warehouse(msg.data);
@@ -1253,17 +1308,110 @@
   const num = (n, d = 2) => (Number.isFinite(n) ? String(Math.round(n * 10 ** d) / 10 ** d) : '');
   const cell = (v) => String(v ?? '').replace(/\|/g, '\\|');
 
-  function buildings_table() {
+  // Base analysis prompt, always placed first. {fee} is replaced with the Exchange fee from the settings.
+  const AI_BASE_PROMPT = `You are my Sim Companies analyst (Magnates realm). I want to know what to produce and sell in each of my buildings to earn the most per hour without running out of cash. All my data is below this prompt.
+
+## Calculation rules
+- Exchange fee: {fee}% of the selling price (only the seller pays it).
+- Transport: transport_price × the product's transport_units (100% when selling on the Exchange, 50% for contracts, 0% for own use).
+- Selling on the Exchange:
+  profit/h = (price × (1 − fee) − transport − inputs − unit_worker_cost − unit_admin_cost) × units_hour
+- Selling in my store:
+  profit/h = (revenue_less_wages_per_unit − product cost) × units_sold_hour
+- Product cost = Exchange price if I buy it, or the cost of making it (inputs + worker + admin) if I make it myself.
+- My own production used as an input or sold in my own store pays no Exchange fee and no transport.
+- An input I make myself is worth what I save versus buying it, not what I would get by selling it.
+- I cannot add more buildings: the number of buildings is fixed. I can only swap one (replace it with another building type) or upgrade its level.
+- Building level multiplies units/h and wages. The products table is at level 1: multiply units_hour and units_sold_hour by each building's level (unit_worker_cost and unit_admin_cost stay the same).
+
+## Data I provide (below)
+- cash, debt, sales_speed_bonus, production_speed_bonus, admin_overhead, exchange_fee, transport_price.
+- buildings: my building types with how many I have and their levels.
+- current_stock: product, quantity, Exchange price and total value. I don't have the cost per unit: use the Exchange price as its value.
+- products: one row per building type I own and product. production rows = the game's production calculator (inputs with their Exchange price, transport_units, units_hour, unit_worker_cost, unit_admin_cost). retail rows = the game's sales calculator (retail_price, units_sold_hour, revenue_less_wages_per_unit). exchange_price is the current Exchange price of the product.
+- no_data means the game has not sent that value yet: say which conclusions depend on it. If debt interest or due dates are missing, ask me for them.
+
+## What I need
+1. A table per building with ALL possible products: $/h and $/day, buying the inputs and making them myself (if I own the building).
+2. For my stores: compare reselling (bought) versus my own product.
+3. The best allocation: what each building should do, respecting capacity (my own inputs must be enough; if not, how much I need to buy).
+4. Break-even price: how much the selling price can drop (or each input rise) before I stop making money, in $ and in %.
+5. Cash: how much I spend on inputs per hour and per day, and how many hours my current cash lasts. Warn me if it is not enough for the daily interest.
+6. My stock: where to sell it (store or Exchange), how much it brings in and in how many hours it runs out.
+7. Final summary: total profit per hour and per day (ideal and realistic at 70–85%), minus interest.
+8. The 3 best investments with my cash (level upgrades, swapping a building for another type, quality research, paying back debt), with cost, extra $/h and days to pay back.
+9. Global profit of the whole company for the best allocation, per hour and per day, as one table with these rows:
+   - Production used as my own input: count it only as the savings versus buying that input on the Exchange (no fee, no transport), so it is not counted twice.
+   - Production sold on the Exchange: profit after fee and transport.
+   - Sales in my stores: profit per store (revenue less wages − product cost).
+   - Total per factory and per store, then the grand total minus daily interest.`;
+
+  const base_prompt = () => AI_BASE_PROMPT.replace('{fee}', num(fee_rate() * 100));
+
+  // Building types the player owns: "Fashion Factory: 2 (levels 1, 3)".
+  function buildings_line() {
     if (!my_buildings.length) return translate('buildings_no_data');
-    const cols = ['building', 'type', 'level', 'upgrade_cost', 'wages_hour', 'wages_hour_with_admin', 'wages_day_with_admin'];
-    const lines = [`| ${cols.join(' | ')} |`, `|---|---|${cols.slice(2).map(() => '---:').join('|')}|`];
-    const rows = my_buildings.map(b => {
-      const type = BUILDING_TYPES.get(b.kind);
-      const hour = type.wage * b.level;
-      return [b.name || type.name, type.name, b.level,
-        b.upgrade_cost == null ? 'no_data' : num(b.upgrade_cost),
-        num(hour), num(hour * admin_mult()), num(hour * admin_mult() * 24)];
-    }).sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+    const by_type = new Map();
+    for (const b of my_buildings) {
+      const name = BUILDING_TYPES.get(String(b.kind))?.name || b.kind;
+      if (!by_type.has(name)) by_type.set(name, []);
+      by_type.get(name).push(b.level);
+    }
+    return [...by_type.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([name, levels]) => `${name}: ${levels.length} (levels ${levels.sort((x, y) => x - y).join(', ')})`).join('; ');
+  }
+
+  // Sales calculator of the game at building level 1: units sold/h and revenue less wages per unit
+  // at the suggested retail price (average price rounded as on the sell screen).
+  function store_sales_level_1(kind) {
+    const store = SIMCO_STORES.find(s => s.kinds.includes(kind));
+    if (!store || store.id === 'r') return null;
+    const models = SIMCO_RETAIL_MODEL[String(state.economy)];
+    let model = models && models[kind];
+    if (model && model.quality) model = null;
+    const r = retail.get(kind);
+    if (!model || !r) return null;
+    const recipe = SIMCO_RECIPES[kind];
+    const weather = recipe && recipe.season === 'z' && state.server ? state.server : null;
+    const price = Math.round(r.average_price * 10) / 10;
+    const uh = store_units_per_hour(store.id, model, state.bonus.quality || 0, r.saturation, price, state.bonus.sales_speed, 1, weather);
+    if (!(uh > 0)) return null;
+    return { price, uh, rlw: price - store.wage * admin_mult() / uh };
+  }
+
+  // One row per (owned building type, product): production rows for factories, retail rows for stores
+  // (game calculators at level 1).
+  function products_table() {
+    if (!my_buildings.length) return translate('buildings_no_data');
+    const owned = [...new Set(my_buildings.map(b => String(b.kind)))].map(id => BUILDING_TYPES.get(id)).filter(Boolean);
+    const or_no_data = (v, d = 2) => (v == null || !Number.isFinite(v) ? 'no_data' : num(v, d));
+    const rows = [];
+    for (const type of owned) {
+      const is_store = SIMCO_STORES.includes(type);
+      for (const kind of type.kinds) {
+        const recipe = SIMCO_RECIPES[kind];
+        const t = ticker.get(kind);
+        const base = [type.name, is_store ? 'retail' : 'production', name_of(kind), kind, t ? num(t.price, 3) : 'no_data'];
+        if (is_store) {
+          const sales = store_sales_level_1(kind);
+          rows.push([...base, '-', '-', '-', '-', '-', or_no_data(sales?.uh), or_no_data(sales?.price), or_no_data(sales?.rlw)]);
+        } else {
+          const inputs = recipe ? Object.entries(recipe.inputs).map(([k, q]) => {
+            const p = ticker.get(Number(k));
+            return `${q}x ${name_of(Number(k))} ${p ? '$' + num(p.price, 3) : 'no_data'}`;
+          }).join(', ') : '';
+          const uh = production_units_per_hour(kind, true);
+          const worker_u = uh ? type.wage / uh : null;
+          const admin_u = worker_u == null ? null : worker_u * (state.bonus.admin || 0) / 100;
+          rows.push([...base, inputs || '-', recipe ? recipe.transport_units : 'no_data',
+            or_no_data(uh), or_no_data(worker_u), or_no_data(admin_u), '-', '-', '-']);
+        }
+      }
+    }
+    rows.sort((a, b) => String(a[0]).localeCompare(String(b[0])) || String(a[2]).localeCompare(String(b[2])));
+    const cols = ['building_type', 'role', 'product', 'kind', 'exchange_price', 'inputs', 'transport_units',
+      'units_hour', 'unit_worker_cost', 'unit_admin_cost', 'units_sold_hour', 'retail_price', 'revenue_less_wages_per_unit'];
+    const lines = [`| ${cols.join(' | ')} |`, `|---|---|---|---:|---:|---|${cols.slice(6).map(() => '---:').join('|')}|`];
     for (const r of rows) lines.push(`| ${r.map(cell).join(' | ')} |`);
     return lines.join('\n');
   }
@@ -1278,12 +1426,11 @@
         kind,
         quantity: amount,
         exchange_price: price,
-        price_minus_fee: price == null ? null : price * (1 - fee_rate()),
         total_value: price == null ? null : price * amount
       };
     }).sort((a, b) => (b.total_value ?? -1) - (a.total_value ?? -1));
-    const cols = ['product', 'kind', 'quantity', 'exchange_price', 'price_minus_fee', 'total_value'];
-    const right = new Set(['kind', 'quantity', 'exchange_price', 'price_minus_fee', 'total_value']);
+    const cols = ['product', 'kind', 'quantity', 'exchange_price', 'total_value'];
+    const right = new Set(['kind', 'quantity', 'exchange_price', 'total_value']);
     const lines = [
       `| ${cols.join(' | ')} |`,
       `|${cols.map(c => (right.has(c) ? '---:' : '---')).join('|')}|`
@@ -1296,14 +1443,19 @@
 
   function generate_text() {
     const parts = [];
-    const main = $ai_main.value.trim();
-    if (main) parts.push(main);
-    parts.push([
+    parts.push($ai_main.value.trim() || base_prompt());
+    parts.push('## My situation\n\n' + [
       `cash: ${finances.cash == null ? 'no_data' : num(finances.cash)}`,
-      `debt: ${finances.debt == null ? 'no_data' : num(finances.debt)}`
+      `debt: ${finances.debt == null ? 'no_data' : num(finances.debt)}`,
+      `sales_speed_bonus: ${num(state.bonus.sales_speed || 0)}%`,
+      `production_speed_bonus: ${num(state.bonus.prod_speed || 0)}%`,
+      `admin_overhead: ${num(state.bonus.admin || 0)}%`,
+      `exchange_fee: ${num(fee_rate() * 100)}%`,
+      `transport_price: ${transport_price() == null ? 'no_data' : num(transport_price(), 3)}`,
+      `buildings: ${buildings_line()}`
     ].join('\n'));
     parts.push('## current_stock\n\n' + stock_table());
-    parts.push('## buildings\n\n' + buildings_table());
+    parts.push('## products (building level 1)\n\n' + products_table());
     return parts.join('\n\n');
   }
 
@@ -1374,6 +1526,7 @@
       if (!Number.isFinite(state.bonus.fee_pct)) state.bonus.fee_pct = SIMCO_BONUS_DEFAULT.fee_pct;
       if (saved.sections && typeof saved.sections === 'object') Object.assign(state.sections, saved.sections);
       if (typeof saved.server === 'number') state.server = saved.server;
+      if (typeof saved.transport_price === 'number') state.transport_price = saved.transport_price;
       if (saved.calc && typeof saved.calc === 'object') {
         if (typeof saved.calc.open === 'boolean') state.calc.open = saved.calc.open;
         if (Number.isFinite(saved.calc.hours)) state.calc.hours = saved.calc.hours;
