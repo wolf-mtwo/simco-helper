@@ -438,6 +438,9 @@
   const image_of = (kind) => { const t = ticker.get(kind); return t ? t.image : image_cache.get(kind); };
   const name_of = (kind) => { const i = image_of(kind); return i ? name_from_image(i) : `kind ${kind}`; };
   const factory_of = (type) => SIMCO_FACTORIES.find(f => String(f.id) === String(type));
+  // Stores usable in CALC (the Restaurant uses a different sales model, so it is left out).
+  const calc_store_of = (type) => SIMCO_STORES.find(s => s.id !== 'r' && String(s.id) === String(type));
+  const calc_type_of = (type) => factory_of(type) || calc_store_of(type);
 
   // ---------- calculations ----------
   // Sales calculator formula (copied from the game code: TM/NS/Upt/Vpt).
@@ -937,11 +940,19 @@
   const $calc_total = root.querySelector('.calc_total');
   const $calc_mine = root.querySelector('.calc_mine');
 
+  // Store rows produce nothing: they sell the chosen product, so the units sold count as a need.
   function calc_row_result(row) {
     const hours = Math.max(0, Number(state.calc.hours) || 0);
+    const level = Math.max(1, row.level || 1);
+    if (calc_store_of(row.type)) {
+      if (row.kind == null) return null;
+      const sales = store_sales_level_1(row.kind);
+      if (!sales) return { is_store: true, no_data: true, produced: 0, uh: 0, inputs: [] };
+      const sold = sales.uh * level * hours;
+      return { is_store: true, produced: 0, sold, uh: sales.uh * level, inputs: [{ kind: row.kind, amount: sold }] };
+    }
     const uh = row.kind != null ? production_units_per_hour(row.kind, true) : null;
     if (!uh) return null;
-    const level = Math.max(1, row.level || 1);
     const produced = uh * level * hours;
     const inputs = Object.entries(SIMCO_RECIPES[row.kind].inputs).map(([k, q]) => ({ kind: Number(k), amount: q * produced }));
     return { produced, uh: uh * level, inputs };
@@ -959,23 +970,32 @@
     // Do not redraw while typing (focus would be lost)
     if (root.activeElement && $calc.contains(root.activeElement) && root.activeElement.tagName === 'INPUT') return;
     $calc_hours.value = state.calc.hours;
-    $calc_mine.disabled = !my_buildings.some(b => factory_of(b.kind));
+    $calc_mine.disabled = !my_buildings.some(b => calc_type_of(b.kind));
     const base = image_base();
 
     $calc_rows.innerHTML = '';
     if (!state.calc.rows.length) $calc_rows.innerHTML = `<div class="empty_small">${translate('calc_empty')}</div>`;
     state.calc.rows.forEach((row, idx) => {
       const factory = factory_of(row.type);
+      const store = calc_store_of(row.type);
       const d = document.createElement('div');
       d.className = 'calc_row';
-      const options = SIMCO_FACTORIES.map(x => `<option value="${x.id}" ${String(x.id) === String(row.type) ? 'selected' : ''}>${x.icon} ${x.name}</option>`).join('');
-      const prods = factory ? factory.kinds.filter(k => SIMCO_RECIPES[k] && SIMCO_RECIPES[k].base_units_per_hour).map(k => {
+      const option = (x) => `<option value="${x.id}" ${String(x.id) === String(row.type) ? 'selected' : ''}>${x.icon} ${x.name}</option>`;
+      const options = `<optgroup label="${translate('calc_group_factories')}">${SIMCO_FACTORIES.map(option).join('')}</optgroup>` +
+        `<optgroup label="${translate('calc_group_stores')}">${SIMCO_STORES.filter(x => x.id !== 'r').map(option).join('')}</optgroup>`;
+      const kinds = factory ? factory.kinds.filter(k => SIMCO_RECIPES[k] && SIMCO_RECIPES[k].base_units_per_hour)
+                  : store ? store.kinds : [];
+      const prods = kinds.map(k => {
         const i = image_of(k);
         return `<button class="calc_prod ${k === row.kind ? 'sel' : ''}" data-kind="${k}" title="${name_of(k)}">${i ? `<img src="${base + i}">` : `<span class="no_img">${k}</span>`}</button>`;
-      }).join('') : '';
+      }).join('');
       const r = calc_row_result(row);
-      let res = `<div class="calc_res">${translate('calc_pick')}</div>`;
-      if (r) {
+      let res = `<div class="calc_res">${translate(store ? 'calc_pick_store' : 'calc_pick')}</div>`;
+      if (r && r.is_store) {
+        res = r.no_data ? `<div class="calc_res">${name_of(row.kind)}: ${translate('calc_no_sales_data')}</div>`
+          : `<div class="calc_res">${name_of(row.kind)}: ${translate('calc_sells')} <b>${round2(r.sold)}</b> (${round2(r.uh)} u/h)</div>` +
+            `<div class="calc_res">${translate('calc_store_produces_nothing')}</div>`;
+      } else if (r) {
         res = `<div class="calc_res">${name_of(row.kind)}: <b>${round2(r.produced)}</b> (${round2(r.uh)} u/h)</div>`;
         res += r.inputs.length ? `<div class="calc_res">${translate('calc_needs')}:</div>` + r.inputs.map(x => item_html(base, x.kind, x.amount)).join('')
                                : `<div class="calc_res">${translate('no_inputs')}</div>`;
@@ -989,7 +1009,8 @@
       level_input.addEventListener('keydown', e => e.stopPropagation());
       level_input.addEventListener('change', () => { row.level = Math.max(1, parseInt(level_input.value, 10) || 1); save_state(); level_input.blur(); render_calc(); });
       d.querySelector('.remove').onclick = () => { state.calc.rows.splice(idx, 1); save_state(); render_calc(); };
-      d.querySelectorAll('.calc_prod').forEach(b => { b.onclick = () => { row.kind = Number(b.dataset.kind); save_state(); render_calc(); }; });
+      // Clicking the selected product again unselects it (the row then produces/sells nothing).
+      d.querySelectorAll('.calc_prod').forEach(b => { b.onclick = () => { const k = Number(b.dataset.kind); row.kind = row.kind === k ? null : k; save_state(); render_calc(); }; });
       $calc_rows.appendChild(d);
     });
 
@@ -998,12 +1019,15 @@
     for (const row of state.calc.rows) {
       const r = calc_row_result(row);
       if (!r) continue;
-      produced.set(row.kind, (produced.get(row.kind) || 0) + r.produced);
+      if (!r.is_store) produced.set(row.kind, (produced.get(row.kind) || 0) + r.produced);
       for (const x of r.inputs) needed.set(x.kind, (needed.get(x.kind) || 0) + x.amount);
     }
-    if (!produced.size) { $calc_total.innerHTML = ''; return; }
-    let html = `<div class="sub">${translate('calc_total_produced')}</div>`;
-    html += [...produced.entries()].map(([k, c]) => item_html(base, k, c, 'ok')).join('');
+    if (!produced.size && !needed.size) { $calc_total.innerHTML = ''; return; }
+    let html = '';
+    if (produced.size) {
+      html += `<div class="sub">${translate('calc_total_produced')}</div>`;
+      html += [...produced.entries()].map(([k, c]) => item_html(base, k, c, 'ok')).join('');
+    }
     let total_cost = 0, missing_price = false;
     if (needed.size) {
       html += `<div class="calc_item calc_cols"><span class="img_slot"></span><span class="n">${translate('calc_col_name')}</span>` +
@@ -1043,7 +1067,7 @@
     save_state(); render_calc();
   };
   $calc_mine.onclick = () => {
-    const mine = my_buildings.filter(b => factory_of(b.kind));
+    const mine = my_buildings.filter(b => calc_type_of(b.kind));
     if (!mine.length) return;
     state.calc.rows = mine.map(b => ({ type: b.kind, level: b.level, kind: null }));
     save_state(); render_calc();
@@ -1530,7 +1554,7 @@
       if (saved.calc && typeof saved.calc === 'object') {
         if (typeof saved.calc.open === 'boolean') state.calc.open = saved.calc.open;
         if (Number.isFinite(saved.calc.hours)) state.calc.hours = saved.calc.hours;
-        if (Array.isArray(saved.calc.rows)) state.calc.rows = saved.calc.rows.filter(r => r && factory_of(r.type));
+        if (Array.isArray(saved.calc.rows)) state.calc.rows = saved.calc.rows.filter(r => r && calc_type_of(r.type));
       }
       if (legacy && !simco_helper) save_state();
     }

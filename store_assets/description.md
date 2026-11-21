@@ -4,7 +4,7 @@
 
 ### Descripción corta (manifest, menos de 132 caracteres)
 
-Ganancia por hora de tus tiendas y fábricas, calculadora de producción y almacén, todo dentro de Sim Companies.
+Ganancia por hora de tus tiendas y fábricas, calculadora de producción, almacén y análisis con IA, dentro de Sim Companies.
 
 ### Descripción larga
 
@@ -26,8 +26,11 @@ Deja de hacer cuentas en una planilla. SimCo Helper agrega un panel al juego que
 **📦 Almacén de un vistazo**
 - Tu stock con su valor de mercado, ya descontada la comisión del Exchange.
 
-**🤖 Prompts para IA**
-- Genera un resumen de tu empresa listo para pegar en tu asistente de IA preferido y pedirle consejos.
+**🤖 Análisis con IA**
+- Con un clic copia un prompt de análisis completo, listo para pegar en ChatGPT, Claude, Gemini u otra IA.
+- Incluye tus datos reales: caja, deuda, bonus, precio del transporte, tus edificios, tu stock y, para cada producto que fabricás o vendés, los mismos números que las calculadoras de producción y venta del juego.
+- Le pide a la IA qué conviene hacer en cada edificio, precios de corte, cuántas horas aguanta tu caja, dónde vender tu stock, las mejores inversiones y la ganancia total de la empresa por hora y por día.
+- Podés editar el prompt antes de copiarlo. Si falta algún dato, te avisa qué abrir en el juego (Almacén o Exchange).
 
 **🔒 Segura y respetuosa con el juego**
 - **No le hace ningún pedido extra al servidor.** Solo lee los datos que el juego ya carga mientras jugás.
@@ -44,7 +47,7 @@ Deja de hacer cuentas en una planilla. SimCo Helper agrega un panel al juego que
 
 ### Short description (manifest, under 132 characters)
 
-Profit per hour for your stores and factories, a production calculator and your warehouse, right inside Sim Companies.
+Profit per hour for your stores and factories, a production calculator, your warehouse and AI analysis, inside Sim Companies.
 
 ### Long description
 
@@ -66,8 +69,11 @@ Stop doing the math in a spreadsheet. SimCo Helper adds a panel to the game that
 **📦 Warehouse at a glance**
 - Your stock with its market value, Exchange fees already deducted.
 
-**🤖 AI prompts**
-- Generates a summary of your company, ready to paste into your favorite AI assistant and ask for advice.
+**🤖 AI analysis**
+- One click copies a complete analysis prompt, ready to paste into ChatGPT, Claude, Gemini or any other AI.
+- It includes your real data: cash, debt, bonuses, transport price, your buildings, your stock and, for every product you make or sell, the same numbers as the game's production and sales calculators.
+- It asks the AI what each building should do, break-even prices, how many hours your cash lasts, where to sell your stock, the best investments and your company's total profit per hour and per day.
+- You can edit the prompt before copying it. If some data is missing, it tells you what to open in the game (Warehouse or Exchange).
 
 **🔒 Safe and respectful of the game**
 - **It never sends extra requests to the server.** It only reads the data the game already loads while you play.

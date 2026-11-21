@@ -113,8 +113,9 @@ Ojo: el fee es el 4% **del precio de venta**, no de la ganancia. En productos ca
 ### 3.6 CALC (panel izquierdo)
 Pestaña **CALC** en el borde izquierdo: abre una calculadora de producción (se recuerda abierta o cerrada, las horas y los edificios).
 - **Horas**: cuántas horas querés producir.
-- **+ Edificio**: agrega una fila: tipo de fábrica, nivel (Lv) y clic en el ícono del producto a fabricar. **✕** la quita.
-- **Cargar mis edificios**: reemplaza las filas por tus fábricas (tipo y nivel) si el juego ya mandó la lista de edificios.
+- **+ Edificio**: agrega una fila: tipo de edificio (fábrica o tienda), nivel (Lv) y clic en el ícono del producto a fabricar o vender (otro clic en el mismo ícono lo deselecciona). **✕** la quita.
+- **Tiendas**: no producen nada. Lo que venden en las horas elegidas (`unidades vendidas/h a nivel 1 × nivel × horas`, la misma cuenta que el calculador de ventas del juego al precio sugerido) se suma a **necesito** de ese producto. El Restaurante no está (usa otro modelo de venta). Si el juego todavía no mandó los datos de venta del producto, la fila dice "sin datos de venta".
+- **Cargar mis edificios**: reemplaza las filas por tus fábricas y tiendas (tipo y nivel) si el juego ya mandó la lista de edificios.
 - Cada fila muestra lo producido (`unidades/h × nivel × horas`, con Production speed y el bonus del servidor) y los insumos que necesita.
 - **Total**: lo producido por producto y, por insumo: **necesito** (insumos − lo que producen tus otros edificios), **+N en verde** todo lo que tenés en el almacén y **−N en rojo** lo que hay que comprar para cubrir lo necesario (necesito − stock, mínimo 0), con su costo al precio del Exchange (`*` = algún insumo sin precio). El stock se carga al abrir el Warehouse en el juego.
 
