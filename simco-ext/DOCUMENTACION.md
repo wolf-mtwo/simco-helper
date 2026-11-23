@@ -2,7 +2,7 @@
 
 Extensión de Chrome (Manifest V3) para **Sim Companies**. Agrega un panel a la derecha del juego que calcula cuánto deja cada producto **por hora y por día**, tanto para venderlo en tus tiendas como para fabricarlo y venderlo en el Exchange.
 
-- Reino: **Magnates** (`realm = 0`).
+- Reinos: **Magnates** (`realm = 0`) y **Emprendedores** (`realm = 1`). El reino se detecta solo por la URL de los pedidos del juego (`/market-ticker/{realm}/`, `/weather/{realm}/`, `/market/{realm}/{kind}/`, `/production-modifiers/{realm}/`, `/api/v4/{realm}/resources-retail-info/`) y se muestra junto al nombre del panel. Cada reino tiene sus propios datos; las respuestas sin reino en la URL (almacén, compañía…) esperan hasta saber el reino (máx. 5 s, después usan el último guardado).
 - Estado al 16/11/2026: funcionando en Chrome. Los números se validaron contra el Sales calculator y el Production calculator del juego (diferencias de 0–2%).
 - La extensión **solo lee**: no compra, no vende y no toca nada de tu compañía.
 
@@ -135,8 +135,10 @@ La extensión **no hace ningún pedido al servidor**. Todo llega cuando el juego
 Además lee el `economyState` (0, 1 o 2) de cualquier respuesta del juego que lo traiga. Si no aparece, usa **2**.
 
 Se guarda en `chrome.storage.local`:
-- `simco_helper`: tab, panel abierto, edificios activos, bonus, clima, estado de la economía, ON/OFF, costos "producido", idioma y orden.
-- `simco_retail`: copia de la última info de retail que pidió el juego (se usa al recargar, si tiene menos de 24 h).
+- `simco_helper`: paneles abiertos, desplegables, ON/OFF, idioma, reino actual (`realm`) y, en `realms[realm]`, lo que es de cada reino: configuración (bonus, niveles, calidad, admin, velocidades, transporte, comisión), clima, precio de transporte, estado de la economía, costos "producido", pestaña Tienda/Producción, edificios activos (filtros), orden, filas y horas de CALC. Un reino que todavía no tiene nada guardado arranca con los valores del reino anterior.
+- `simco_retail`: `{ realm: { t, data } }`, copia de la última info de retail que pidió el juego en cada reino (se usa al recargar, si tiene menos de 24 h).
+- `sessionStorage` de la pestaña (`simco_helper_realm_{realm}`), por reino: precios del ticker, almacén, retail, modificadores de producción, caja/deuda y edificios. El juego recarga la página al cambiar de reino; con esta copia los datos vuelven después de la recarga (se borra al cerrar la pestaña).
+- `simco_helper.companies`: compañías del jugador de `/api/v2/players/me/companies/` (`id` → `realmId`, nombre, nivel, `maxBuildings`). Con esto las URLs con id de compañía (`/resources/{id}/`, `/companies/{id}/…`) también dicen el reino, y el prompt de IA lleva `max_buildings`.
 
 ---
 

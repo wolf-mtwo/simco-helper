@@ -36,14 +36,58 @@
     sections: { contact: false, settings: false, warehouse: false, ai: false },  // open/closed dropdowns
     fee_version: 2,        // fee migration version (see startup)
     sort: 'hour',          // Production: 'hour' = yellow $/h · 'exchange' = light blue $/h (with fee and transport)
-    calc: { open: false, hours: 24, rows: [] }  // left CALC panel: rows = [{ type, level, kind }]
+    calc: { open: false, hours: 24, rows: [] },  // left CALC panel: rows = [{ type, level, kind }]
+    realm: 0,              // current realm (read from the URLs the game requests)
+    realms: {},            // realm -> its own settings (see realm_snapshot)
+    companies: {}          // company id -> { realm, name, level, max_buildings } (from /players/me/companies/)
   };
   // Active = turned on (ON button) and with at least one panel visible (helper or CALC).
   // With both hidden it behaves like OFF: hook.js does not copy responses, no badge.
   const is_active = () => state.enabled && (state.open || state.calc.open);
 
+  // ---------- realms ----------
+  // Each realm is a different company: bonus, weather, transport price, economy, "produced" checks,
+  // Store/Production tab, building filters, sort, CALC rows and hours are kept per realm.
+  // Language, ON/OFF, open panels and dropdowns are shared.
+  const is_realm = (r) => Object.prototype.hasOwnProperty.call(SIMCO_REALM_NAMES, r);
+  function realm_snapshot() {
+    return { bonus: state.bonus, server: state.server, transport_price: state.transport_price,
+      economy: state.economy, source: state.source, tab: state.tab, active: state.active, sort: state.sort,
+      calc_rows: state.calc.rows, calc_hours: state.calc.hours };
+  }
+  // Building filters: only known ids; a list with only old ids keeps the current one.
+  function valid_active(saved_active, fallback) {
+    const out = { ...fallback };
+    if (!saved_active || typeof saved_active !== 'object') return out;
+    for (const [tab, ids] of Object.entries(saved_active)) {
+      if (!TABS[tab] || !Array.isArray(ids)) continue;
+      const valid = ids.filter(id => TABS[tab].buildings.some(e => e.id === id));
+      if (valid.length || !ids.length) out[tab] = valid;
+    }
+    return out;
+  }
+  function apply_realm_settings(saved) {
+    const s = saved && typeof saved === 'object' ? saved : {};
+    state.bonus = { ...SIMCO_BONUS_DEFAULT, ...(s.bonus && typeof s.bonus === 'object' ? s.bonus : {}) };
+    if (!Number.isFinite(state.bonus.fee_pct)) state.bonus.fee_pct = SIMCO_BONUS_DEFAULT.fee_pct;
+    state.server = typeof s.server === 'number' ? s.server : null;
+    state.transport_price = typeof s.transport_price === 'number' ? s.transport_price : null;
+    state.economy = typeof s.economy === 'number' ? s.economy : SIMCO_ECONOMY_DEFAULT;
+    state.source = s.source && typeof s.source === 'object' ? s.source : {};
+    state.calc.rows = Array.isArray(s.calc_rows) ? s.calc_rows.filter(r => r && calc_type_of(r.type)) : [];
+    // Saved by an older version (or a realm seen for the first time): keep the current values.
+    state.active = valid_active(s.active, state.active);
+    if (TABS[s.tab]) state.tab = s.tab;
+    if (s.sort === 'hour' || s.sort === 'exchange') state.sort = s.sort;
+    if (Number.isFinite(s.calc_hours)) state.calc.hours = s.calc_hours;
+  }
+
+  let state_loaded = false;  // false until the saved state is read (do not overwrite it before)
   function save_state() {
-    chrome.storage.local.set({ simco_helper: state });
+    if (!state_loaded) return;
+    state.realms[state.realm] = realm_snapshot();
+    const { bonus, server, transport_price, economy, source, tab, active, sort, calc, ...shared } = state;
+    chrome.storage.local.set({ simco_helper: { ...shared, calc: { open: calc.open } } });  // calc.open is read by content.js
   }
 
   // ---------- UI (Shadow DOM so the game CSS cannot affect it) ----------
@@ -88,6 +132,7 @@
       }
       .power.off { background: #7a2b2b; }
       .ext_name { font-weight: 700; letter-spacing: .04em; color: #fff; }
+      .realm_name { color: #7fd7ff; font-weight: 600; letter-spacing: .04em; }
       .drop_row { display: flex; align-items: center; }
       .drop_toggle {
         background: transparent; border: 0; padding: 2px 0; color: #ddd; cursor: pointer;
@@ -105,6 +150,8 @@
       .wh_row .p { flex: none; color: #ffd166; font-weight: 700; }
       .wh_row .p small { color: #7fd7ff; font-weight: 400; font-size: 11px; }
       .warehouse_list .empty_small { font-size: 11px; color: #ccc; }
+      .retail_notice { margin: 6px 8px; padding: 5px 6px; font-size: 11px; line-height: 1.3; color: #ffd166;
+        border: 1px solid rgba(255,209,102,.4); border-radius: 4px; }
       .ai_label { font-size: 11px; color: #ddd; margin: 4px 0 2px; }
       .ai_body textarea {
         display: block; width: 100%; box-sizing: border-box; resize: vertical;
@@ -301,7 +348,7 @@
     <div class="panel">
       <button class="toggle" data-i18n_title="toggle_title">»</button>
       <div class="top">
-        <div class="top_title"><span class="ext_name"></span><span class="right"><button class="lang" data-i18n_title="lang_title">ES</button><button class="power" data-i18n_title="power_title">ON</button></span></div>
+        <div class="top_title"><span><span class="ext_name"></span> <span class="realm_name"></span></span><span class="right"><button class="lang" data-i18n_title="lang_title">ES</button><button class="power" data-i18n_title="power_title">ON</button></span></div>
         <div class="drop_row"><button class="drop_toggle" data-sec="contact"><span class="arrow">▸</span> <span data-i18n="contact">CONTACT</span></button></div>
         <div class="sec_body contact_body">
           <a href="https://github.com/wolf-mtwo" target="_blank" rel="noopener">GitHub: wolf-mtwo</a>
@@ -711,6 +758,10 @@
     }
 
     $list.innerHTML = '';
+    // Retail info is per realm and only arrives when the game asks for it.
+    if (state.tab === 'store' && !retail.size) {
+      $list.innerHTML = `<div class="retail_notice">${translate('retail_missing', { realm: translate('realm_' + state.realm) })}</div>`;
+    }
     for (const { t, name } of rows) {
       const row = document.createElement('div');
       row.className = 'row';
@@ -874,6 +925,7 @@
       </dl>
       <div class="status">${translate('info_test')}</div>
       <div class="status">
+        ${translate('info_realm')}: <b>${translate('realm_' + state.realm)}</b>${company_of_realm(state.realm) ? ` · ${company_of_realm(state.realm).name}` : ''}<br>
         ${translate('info_economy')}: <b>${state.economy}</b><br>
         ${translate('info_prices')}: ${time_ago(last_ticker)}<br>
         ${translate('info_retail')}: ${time_ago(retail_loaded)}<br>
@@ -919,6 +971,7 @@
     root.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = translate(el.dataset.i18n); });
     root.querySelectorAll('[data-i18n_title]').forEach(el => { el.title = translate(el.dataset.i18n_title); });
     $lang.textContent = state.language.toUpperCase();
+    root.querySelector('.realm_name').textContent = translate('realm_' + state.realm);
     const badge = document.getElementById('simco_helper_badge');
     if (badge) badge.textContent = translate('badge');
   }
@@ -1221,7 +1274,12 @@
     if (!Array.isArray(list)) return;
     if (save_cache) {
       const data = list.map(x => ({ dbLetter: x.dbLetter, quality: x.quality, saturation: x.saturation, averagePrice: x.averagePrice }));
-      chrome.storage.local.set({ simco_retail: { t: Date.now(), data } });
+      const realm = state.realm;
+      chrome.storage.local.get('simco_retail', ({ simco_retail: c }) => {
+        const by_realm = c && typeof c === 'object' && !c.t ? c : {};  // old shape { t, data } is dropped
+        by_realm[realm] = { t: Date.now(), data };
+        chrome.storage.local.set({ simco_retail: by_realm });
+      });
     }
     for (const r of list) if (r.quality === null) retail.set(r.dbLetter, { saturation: r.saturation, average_price: r.averagePrice });
     retail_loaded = Date.now();
@@ -1229,10 +1287,14 @@
     render_list();
   }
 
-  // On startup we use the last local copy (less than 24 h old) until the game asks for it again.
+  // On startup (and on a realm change) we use that realm's last local copy (less than 24 h old)
+  // until the game asks for it again. Stored as simco_retail = { realm: { t, data } }.
   async function retail_from_cache() {
+    const realm = state.realm;
     const { simco_retail: c } = await chrome.storage.local.get('simco_retail');
-    if (c && Date.now() - c.t < 24 * 60 * 60 * 1000 && !retail_loaded) load_retail(c.data, false);
+    if (!c || typeof c !== 'object') return;
+    const entry = c.t ? (realm === 0 ? c : null) : c[realm];  // old shape = Magnates
+    if (entry && Date.now() - entry.t < 24 * 60 * 60 * 1000 && !retail_loaded && state.realm === realm) load_retail(entry.data, false);
   }
 
   function load_modifiers(data) {
@@ -1307,10 +1369,130 @@
     for (const v of Object.values(data)) if (v && typeof v === 'object') find_buildings(v, url, depth + 1);
   }
 
+  // ---------- realm switch ----------
+  // The game reloads the whole page when you change realm, so each realm's data
+  // (ticker, warehouse, retail, ...) is copied to this tab's sessionStorage and comes back
+  // after the reload. Only a local copy of what the game already sent (not a request).
+  const SESSION_KEY = (realm) => `simco_helper_realm_${realm}`;
+  const empty_finances = () => ({ cash: null, debt: null, cash_url: '', debt_url: '' });
+  function stash_realm(realm) {
+    try {
+      sessionStorage.setItem(SESSION_KEY(realm), JSON.stringify({
+        ticker: [...ticker], warehouse: [...warehouse], retail: [...retail],
+        production_mods: [...production_mods], finances: { ...finances }, my_buildings,
+        last_ticker, warehouse_loaded, retail_loaded
+      }));
+    } catch (err) { console.warn('[SimCo Helper] Could not save the session copy:', err); }
+  }
+  function restore_realm(realm) {
+    let m = null;
+    try { m = JSON.parse(sessionStorage.getItem(SESSION_KEY(realm)) || 'null'); } catch {}
+    for (const [map, key] of [[ticker, 'ticker'], [warehouse, 'warehouse'], [retail, 'retail'], [production_mods, 'production_mods']]) {
+      map.clear();
+      if (m && Array.isArray(m[key])) for (const [k, v] of m[key]) map.set(k, v);
+    }
+    Object.assign(finances, empty_finances(), m && m.finances);
+    my_buildings = m && Array.isArray(m.my_buildings) ? m.my_buildings : [];
+    last_ticker = m && m.last_ticker || 0;
+    warehouse_loaded = !!(m && m.warehouse_loaded);
+    retail_loaded = m && m.retail_loaded || 0;
+    for (const [k, t] of ticker) if (t && t.image && !image_cache.has(k)) image_cache.set(k, t.image);
+    if (m) console.log(`[SimCo Helper] Realm ${realm} data restored from the session`);
+  }
+  // Saves the current realm's data a moment after the last response (local timer, not a request).
+  let session_timer = null;
+  function save_session() {
+    if (!realm_known) return;
+    clearTimeout(session_timer);
+    session_timer = setTimeout(() => stash_realm(state.realm), 500);
+  }
+  function render_realm() {
+    if (!state_loaded) return;  // the saved settings of this realm are applied on load
+    apply_realm_settings(state.realms[state.realm]);
+    save_state();
+    if (!retail_loaded) retail_from_cache();
+    render_all();
+    render_warehouse();
+  }
+  function switch_realm(realm) {
+    if (realm === state.realm) return;
+    console.log(`[SimCo Helper] Realm: ${state.realm} -> ${realm}`);
+    save_state();  // keeps the settings of the realm we leave
+    if (realm_known) { clearTimeout(session_timer); stash_realm(state.realm); }
+    state.realm = realm;
+    if (realm_known) { restore_realm(realm); render_realm(); }
+  }
+
+  // Companies of the player (GET /api/v2/players/me/companies/): one per realm,
+  // [{ id, company, realmId, level: { maxBuildings, ... } }]. Kept in state.companies
+  // so URLs with a company id (/resources/{id}/, /companies/{id}/...) tell the realm too.
+  function load_companies(list) {
+    if (!Array.isArray(list)) return;
+    const companies = {};
+    for (const c of list) {
+      if (!c || typeof c.id !== 'number' || !is_realm(c.realmId) || c.deleted) continue;
+      companies[c.id] = { realm: c.realmId, name: c.company, level: c.level && c.level.level,
+        max_buildings: c.level && c.level.maxBuildings };
+    }
+    state.companies = companies;
+    console.log('[SimCo Helper] Companies:', companies);
+    save_state();
+  }
+  const company_of_realm = (realm) => Object.values(state.companies).find(c => c.realm === realm) || null;
+
+  // The realm comes in the URL of several requests of the game (ticker, weather, market, ...).
+  const REALM_URLS = [
+    /\/market-ticker\/(\d+)\//, /\/api\/v\d+\/market\/(\d+)\/\d+/, /\/weather\/(\d+)\//,
+    /\/production-modifiers\/(\d+)\//, /\/api\/v\d+\/(\d+)\/resources-retail-info\//
+  ];
+  const COMPANY_URLS = [/\/resources\/(\d+)\//, /\/companies\/(\d+)\//, /\/recent-resources\/(\d+)\//];
+  function realm_of(url) {
+    for (const re of REALM_URLS) {
+      const m = url.match(re);
+      if (m && is_realm(m[1])) return Number(m[1]);
+    }
+    for (const re of COMPANY_URLS) {
+      const m = url.match(re);
+      const c = m && state.companies[m[1]];
+      if (c) return c.realm;
+    }
+    return null;
+  }
+
+  // Responses without the realm in their URL wait until one tells which realm this page is,
+  // so they are not stored under the wrong one.
+  let realm_known = false;
+  let waiting = [];
+  function realm_now_known() {
+    if (realm_known) return;
+    realm_known = true;
+    restore_realm(state.realm);
+    render_realm();
+    const list = waiting;
+    waiting = [];
+    list.forEach(handle_response);
+    save_session();
+  }
+  // If no response tells the realm, use the saved one.
+  setTimeout(realm_now_known, 5000);
+
   window.addEventListener('simco_helper_response', (e) => {
     if (!is_active()) return;
+    let msg;
+    try { msg = JSON.parse(e.detail); } catch { return; }
+    const url = String(msg.url || '');
+    if (/\/players\/me\/companies\/?(\?|$)/.test(url)) load_companies(msg.data);
+    const realm = realm_of(url);
+    if (realm !== null) {
+      switch_realm(realm);
+      realm_now_known();
+    } else if (!realm_known) { waiting.push(msg); return; }
+    handle_response(msg);
+    save_session();
+  });
+
+  function handle_response(msg) {
     try {
-      const msg = JSON.parse(e.detail);
       if (/\/market-ticker\//.test(msg.url)) load_ticker(msg.data);
       if (/\/api\/v\d+\/market\/\d+\/\d+\/?(\?|$)/.test(msg.url)) load_market(msg.url, msg.data);
       if (/\/resources-retail-info\//.test(msg.url)) load_retail(msg.data);
@@ -1326,14 +1508,14 @@
         render_list();
       }
     } catch {}
-  });
+  }
 
   // ---------- AI: builds the text (prompt + data) ----------
   const num = (n, d = 2) => (Number.isFinite(n) ? String(Math.round(n * 10 ** d) / 10 ** d) : '');
   const cell = (v) => String(v ?? '').replace(/\|/g, '\\|');
 
   // Base analysis prompt, always placed first. {fee} is replaced with the Exchange fee from the settings.
-  const AI_BASE_PROMPT = `You are my Sim Companies analyst (Magnates realm). I want to know what to produce and sell in each of my buildings to earn the most per hour without running out of cash. All my data is below this prompt.
+  const AI_BASE_PROMPT = `You are my Sim Companies analyst ({realm} realm). I want to know what to produce and sell in each of my buildings to earn the most per hour without running out of cash. All my data is below this prompt.
 
 ## Calculation rules
 - Exchange fee: {fee}% of the selling price (only the seller pays it).
@@ -1345,11 +1527,11 @@
 - Product cost = Exchange price if I buy it, or the cost of making it (inputs + worker + admin) if I make it myself.
 - My own production used as an input or sold in my own store pays no Exchange fee and no transport.
 - An input I make myself is worth what I save versus buying it, not what I would get by selling it.
-- I cannot add more buildings: the number of buildings is fixed. I can only swap one (replace it with another building type) or upgrade its level.
+- I can have at most max_buildings buildings. While I have fewer, I can build new ones; at the limit I can only swap one (replace it with another building type) or upgrade its level.
 - Building level multiplies units/h and wages. The products table is at level 1: multiply units_hour and units_sold_hour by each building's level (unit_worker_cost and unit_admin_cost stay the same).
 
 ## Data I provide (below)
-- cash, debt, sales_speed_bonus, production_speed_bonus, admin_overhead, exchange_fee, transport_price.
+- cash, debt, sales_speed_bonus, production_speed_bonus, admin_overhead, exchange_fee, transport_price, max_buildings (how many buildings my company level allows).
 - buildings: my building types with how many I have and their levels.
 - current_stock: product, quantity, Exchange price and total value. I don't have the cost per unit: use the Exchange price as its value.
 - products: one row per building type I own and product. production rows = the game's production calculator (inputs with their Exchange price, transport_units, units_hour, unit_worker_cost, unit_admin_cost). retail rows = the game's sales calculator (retail_price, units_sold_hour, revenue_less_wages_per_unit). exchange_price is the current Exchange price of the product.
@@ -1370,7 +1552,7 @@
    - Sales in my stores: profit per store (revenue less wages − product cost).
    - Total per factory and per store, then the grand total minus daily interest.`;
 
-  const base_prompt = () => AI_BASE_PROMPT.replace('{fee}', num(fee_rate() * 100));
+  const base_prompt = () => AI_BASE_PROMPT.replace('{fee}', num(fee_rate() * 100)).replace('{realm}', SIMCO_REALM_NAMES[state.realm]);
 
   // Building types the player owns: "Fashion Factory: 2 (levels 1, 3)".
   function buildings_line() {
@@ -1476,7 +1658,8 @@
       `admin_overhead: ${num(state.bonus.admin || 0)}%`,
       `exchange_fee: ${num(fee_rate() * 100)}%`,
       `transport_price: ${transport_price() == null ? 'no_data' : num(transport_price(), 3)}`,
-      `buildings: ${buildings_line()}`
+      `buildings: ${buildings_line()}`,
+      `max_buildings: ${company_of_realm(state.realm)?.max_buildings ?? 'no_data'}`
     ].join('\n'));
     parts.push('## current_stock\n\n' + stock_table());
     parts.push('## products (building level 1)\n\n' + products_table());
@@ -1532,32 +1715,34 @@
     if (saved) {
       if (TABS[saved.tab]) state.tab = saved.tab;
       if (typeof saved.open === 'boolean') state.open = saved.open;
-      if (saved.active) {
-        for (const [tab, ids] of Object.entries(saved.active)) {
-          if (!TABS[tab] || !Array.isArray(ids)) continue;
-          const valid = ids.filter(id => TABS[tab].buildings.some(e => e.id === id));
-          if (valid.length || !ids.length) state.active[tab] = valid;  // old ids -> keep them all
-        }
-      }
-      if (typeof saved.economy === 'number') state.economy = saved.economy;
+      // Older versions saved these at the top level: used as the starting value of each realm.
+      state.active = valid_active(saved.active, state.active);
       if (typeof saved.enabled === 'boolean') state.enabled = saved.enabled;
-      if (saved.source && typeof saved.source === 'object') state.source = saved.source;
       if (saved.language === 'es' || saved.language === 'en') state.language = saved.language;
       if (saved.sort === 'hour' || saved.sort === 'exchange') state.sort = saved.sort;
-      if (saved.bonus) Object.assign(state.bonus, saved.bonus);
-      // Fee: once, go back to the default 4% (an old "fee off" was saved as 0%).
-      if (saved.fee_version !== 2) state.bonus.fee_pct = SIMCO_BONUS_DEFAULT.fee_pct;
-      if (!Number.isFinite(state.bonus.fee_pct)) state.bonus.fee_pct = SIMCO_BONUS_DEFAULT.fee_pct;
       if (saved.sections && typeof saved.sections === 'object') Object.assign(state.sections, saved.sections);
-      if (typeof saved.server === 'number') state.server = saved.server;
-      if (typeof saved.transport_price === 'number') state.transport_price = saved.transport_price;
       if (saved.calc && typeof saved.calc === 'object') {
         if (typeof saved.calc.open === 'boolean') state.calc.open = saved.calc.open;
         if (Number.isFinite(saved.calc.hours)) state.calc.hours = saved.calc.hours;
-        if (Array.isArray(saved.calc.rows)) state.calc.rows = saved.calc.rows.filter(r => r && calc_type_of(r.type));
       }
-      if (legacy && !simco_helper) save_state();
+      if (saved.realms && typeof saved.realms === 'object') {
+        for (const [r, v] of Object.entries(saved.realms)) if (is_realm(r) && v && typeof v === 'object') state.realms[r] = v;
+      } else {
+        // Before realms existed everything was Magnates, saved at the top level.
+        state.realms[0] = { bonus: saved.bonus, server: saved.server, transport_price: saved.transport_price,
+          economy: saved.economy, source: saved.source, calc_rows: saved.calc && saved.calc.rows };
+        // Fee: once, go back to the default 4% (an old "fee off" was saved as 0%).
+        if (saved.fee_version !== 2 && state.realms[0].bonus) state.realms[0].bonus = { ...state.realms[0].bonus, fee_pct: SIMCO_BONUS_DEFAULT.fee_pct };
+      }
+      if (saved.companies && typeof saved.companies === 'object') state.companies = saved.companies;
+      // If a response already told the realm of this page, it wins over the saved one.
+      if (!realm_known && is_realm(saved.realm)) state.realm = Number(saved.realm);
     }
+    apply_realm_settings(state.realms[state.realm]);
+    state_loaded = true;
+    if (saved) save_state();
+    retail_from_cache();
+    if (realm_known) render_warehouse();  // data restored from the session before the state loaded
     if (!state.open) {
       $panel.classList.add('closed');
       $toggle.textContent = '«';
@@ -1570,7 +1755,6 @@
   // If the game removes the panel when redrawing the page, put it back.
   setInterval(() => { if (!host.isConnected) document.body.appendChild(host); }, 1000);
   // No requests of our own: data arrives when the game asks for it.
-  retail_from_cache();
   images_from_cache();
   // Retry icons once the game has loaded its images
   setTimeout(render_list, 3000);
