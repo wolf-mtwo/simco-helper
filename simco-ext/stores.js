@@ -456,6 +456,26 @@ const SIMCO_FACTORIES = [
   ]
  },
  {
+  "id": "o",
+  "icon": "🏗️",
+  "name": "Concrete Plant",
+  "wage": 379.5,
+  "kinds": [
+   101,
+   102,
+   103
+  ]
+ },
+ {
+  "id": "g",
+  "icon": "👷",
+  "name": "General Contractor",
+  "wage": 345.0,
+  "kinds": [
+   111
+  ]
+ },
+ {
   "id": "i",
   "icon": "🌾",
   "name": "Mill",
