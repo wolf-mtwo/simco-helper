@@ -14,10 +14,11 @@
   const retail = new Map();     // kind -> { saturation, average_price } (from resources-retail-info)
   const production_mods = new Map(); // kind -> active speedModifier (%)
 
-  // Restaurant (r) hidden for now: its retail model is not supported yet.
-  const HIDDEN_STORES = new Set(['r']);
+  // Hidden stores: Restaurant (r), its retail model is not supported yet; Sales Office (B), its products are
+  // listed by the building that makes them in the Space tab (its formula is still used through retail_as).
+  const HIDDEN_STORES = new Set(['r', 'B']);
   const VISIBLE_STORES = SIMCO_STORES.filter(s => !HIDDEN_STORES.has(s.id) && s.tab !== 'space');
-  // Space tab: stores marked "tab": "space" in stores.js (Sales Office, Hangar, Aerospace Factory).
+  // Space tab: stores marked "tab": "space" in stores.js (Hangar, Vertical Integration Facility, Aerospace Electronics, Aerospace Factory).
   const SPACE_STORES = SIMCO_STORES.filter(s => !HIDDEN_STORES.has(s.id) && s.tab === 'space');
 
   // Production tab without the Vertical Integration Facility (9): its products are in the Space tab.
@@ -221,13 +222,18 @@
         background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.25); border-radius: 3px;
       }
       .sort + .quality_pct, .quality_pct + .all_toggle { margin-left: 6px; }
-      .quality_line { display: flex; align-items: center; gap: 4px; font-size: 11px; margin-top: 2px; }
-      .quality_line .q_btn {
+      .cost_table { border-collapse: collapse; font-size: 11px; }
+      .cost_table td { padding: 0; height: 16px; line-height: 16px; vertical-align: middle; }
+      .cost_table { width: 100%; table-layout: fixed; }
+      .cost_table .label { padding-right: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .cost_table .label.name { font-size: 12px; font-weight: 600; }
+      .cost_table td.value { width: 50%; }
+      .cost_table .value { text-align: right; color: #ffd75e; font-weight: 700; }
+      .cost_table .q_btn {
         width: 16px; height: 16px; padding: 0; line-height: 14px; font: 12px system-ui, sans-serif; cursor: pointer;
-        background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.3); border-radius: 3px;
+        background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.3); border-radius: 3px; vertical-align: middle;
       }
-      .quality_line .stars { color: #ffd75e; min-width: 22px; text-align: center; }
-      .quality_line .q_cost { margin-left: 4px; color: #ffd75e; font-weight: 700; }
+      .cost_table .stars { display: inline-block; color: #ffd75e; min-width: 22px; text-align: center; }
       .top select {
         width: 66px; padding: 1px 2px; background: transparent; color: #fff;
         border: 1px solid rgba(255,255,255,.25); border-radius: 4px; font: 12px system-ui, sans-serif;
@@ -519,6 +525,14 @@
                      : n.toLocaleString('es', { maximumFractionDigits: 3, useGrouping: false });
   }
   const round2 = (n) => fmt(Math.round(n * 100) / 100);
+  // Hours as "5h", "3h 20m", "45m" or "2d 4h".
+  function fmt_duration(hours) {
+    const minutes = Math.round(hours * 60);
+    if (minutes < 60) return `${Math.max(minutes, 1)}m`;
+    const d = Math.floor(minutes / 1440), h = Math.floor((minutes % 1440) / 60), m = minutes % 60;
+    if (d) return h ? `${d}d ${h}h` : `${d}d`;
+    return m ? `${h}h ${m}m` : `${h}h`;
+  }
 
   const product_type = (kind) => (SIMCO_SPECIAL_PRODUCTS[kind] || {}).type || SIMCO_PRODUCT_TYPE.EXCHANGE;
   const is_no_exchange = (kind) => product_type(kind) === SIMCO_PRODUCT_TYPE.NO_EXCHANGE;
@@ -529,8 +543,10 @@
   const MAX_QUALITY_PCT = 9.99;
   const clamp_quality_pct = (v) => Math.round(Math.min(Math.max(Number(v) || 0, 0), MAX_QUALITY_PCT) * 100) / 100;
   const quality_pct = () => clamp_quality_pct(state.quality_pct);
-  // NO_EXCHANGE products are produced by default; unchecking saves 'bought' (then there is no price: cost unknown).
-  const is_produced = (kind) => is_no_exchange(kind) ? state.source[kind] !== 'bought' : state.source[kind] === 'produced';
+  // NO_EXCHANGE products have no exchange price. Checked (default): cost = components + worker + admin.
+  // Unchecked (source 'components'): cost = components only. 'bought' is the old name of 'components'.
+  const is_components_only = (kind) => state.source[kind] === 'components' || state.source[kind] === 'bought';
+  const is_produced = (kind) => is_no_exchange(kind) ? !is_components_only(kind) : state.source[kind] === 'produced';
   // A NO_EXCHANGE product as a ticker-like entry without price (the ticker never brings it).
   const no_exchange_entry = (kind) => is_no_exchange(kind) ? { kind, image: SIMCO_SPECIAL_PRODUCTS[kind].image, price: null } : null;
   const image_of = (kind) => { const t = ticker.get(kind); return (t && t.image) || image_cache.get(kind) || (SIMCO_SPECIAL_PRODUCTS[kind] || {}).image; };
@@ -567,9 +583,18 @@
   const store_level = () => Math.max(1, state.bonus.level_store || 1);
   const prod_level = () => Math.max(1, state.bonus.level_prod || 1);
 
+  // Store that sells `kind`: the one in the current tab first (Space buildings have their own wage),
+  // then a visible store, then any (hidden stores such as the Sales Office last).
+  function store_of(kind) {
+    const has = (s) => s.kinds.includes(kind);
+    return (TABS[state.tab].mode === 'store' && TABS[state.tab].buildings.find(has))
+      || SIMCO_STORES.find(s => has(s) && !HIDDEN_STORES.has(s.id))
+      || SIMCO_STORES.find(has);
+  }
+
   // Store: selling price that leaves the most money per hour, buying at the Exchange price.
   function calc_store(kind) {
-    const store = SIMCO_STORES.find(s => s.kinds.includes(kind));
+    const store = store_of(kind);
     if (!store || store.id === 'r') return null;       // Restaurant: different model
     const models = SIMCO_RETAIL_MODEL[String(state.economy)];
     let model = models && models[kind];
@@ -631,10 +656,27 @@
     return inputs + factory.wage * admin_mult() / uh;
   }
 
+  // Value of the components of 1 unit (inputs only, no worker or admin).
+  function components_cost(kind, visited = new Set()) {
+    const recipe = SIMCO_RECIPES[kind];
+    if (!recipe || visited.has(kind)) return null;
+    visited.add(kind);
+    let total = 0;
+    for (const [k, q] of Object.entries(recipe.inputs)) {
+      const c = input_cost(Number(k), visited);
+      if (c == null) return null;
+      total += q * c;
+    }
+    return total;
+  }
+
+  // $/u of a NO_EXCHANGE row: checked = components + worker + admin; unchecked = components only.
+  const unit_cost_of = (kind, pc) => pc ? (is_produced(kind) ? pc.cost_u : pc.inputs) : null;
+
   // Cost of an input: market price, or the cost of producing it yourself.
   function input_cost(kind, visited = new Set()) {
     // NO_EXCHANGE products cannot be bought: always your own production cost.
-    if (is_no_exchange(kind)) return is_produced(kind) ? own_cost(kind, new Set(visited)) : null;
+    if (is_no_exchange(kind)) return is_produced(kind) ? own_cost(kind, new Set(visited)) : components_cost(kind, new Set(visited));
     if (state.source[kind] === 'produced') {
       const c = own_cost(kind, new Set(visited));
       if (c != null) return c;
@@ -862,8 +904,22 @@
       const row = document.createElement('div');
       row.className = 'row';
       const g = profit(t.kind);
-      if (g && retail_mode()) {
-        row.title = `${translate('exchange_price')}: ${typeof t.price === 'number' ? round2(t.price) : '—'}\n` +
+      // NO_EXCHANGE: cost of making 1 unit (inputs + worker + admin) in every tab, as in production.
+      const pc = is_no_exchange(t.kind) ? calc_production(t.kind) : null;
+      const opt = (v) => v == null ? '—' : round2(v);
+      const cost_breakdown = pc
+        ? `${translate('inputs')}:          ${opt(pc.inputs)}\n` +
+          `Worker:           ${round2(pc.worker_u)}\n` +
+          `Admin:            ${round2(pc.admin_u)}\n` +
+          `= ${translate('cost')}:    ${opt(unit_cost_of(t.kind, pc))} ${translate('per_unit')} × ${fmt(Math.round(pc.uh * 10) / 10)} u/h` +
+          (is_produced(t.kind) ? '' : `
+(${translate('components_only')})`) +
+          (pc.missing.length ? `\n${translate('no_price_inputs')}: ${pc.missing.map(name_of).join(', ')}` : '')
+        : '';
+      if (pc && !(g && retail_mode())) {
+        row.title = `${translate('exchange_price')}:   —\n` + cost_breakdown;
+      } else if (g && retail_mode()) {
+        row.title = (pc ? cost_breakdown + '\n\n' : '') + `${translate('exchange_price')}: ${typeof t.price === 'number' ? round2(t.price) : '—'}\n` +
           `Worker wages: $${fmt(Math.round(g.worker_hour))}/hour · Admin: $${round2(g.admin_hour)}/hour\n` +
           `${translate('product_cost')}: ${round2(g.cost)} (${is_produced(t.kind) ? translate('src_produced') : translate('src_market')})\n` +
           `${translate('avg_retail')}: ${fmt(retail.get(t.kind).average_price)}\n` +
@@ -871,15 +927,6 @@
           `${translate('rlw')}: ${round2(g.rlw)} ${translate('per_unit')}\n` +
           store_summary(g, translate('hour'), 1) + '\n' +
           store_summary(g, translate('day'), 24);
-      } else if (g && g.no_price) {
-        const opt = (v) => v == null ? '—' : round2(v);
-        row.title =
-          `${translate('exchange_price')}:   —\n` +
-          `${translate('inputs')}:          ${opt(g.inputs)}\n` +
-          `Worker:           ${round2(g.worker_u)}\n` +
-          `Admin:            ${round2(g.admin_u)}\n` +
-          `= ${translate('cost')}:    ${opt(g.cost_u)} ${translate('per_unit')} × ${fmt(Math.round(g.uh * 10) / 10)} u/h` +
-          (g.missing.length ? `\n${translate('no_price_inputs')}: ${g.missing.map(name_of).join(', ')}` : '');
       } else if (g) {
         const fee_u = t.price * fee_rate();
         // "Hour: $221 − Transport 11.55 − Fee 34.1 (4%) = $176"
@@ -920,13 +967,9 @@
       const hour = has_profit ? fmt(Math.round(hour_value)) : '—';
       const day = has_profit ? fmt(Math.round(hour_value * 24)) : '—';
       const neg = has_profit && hour_value < 0 ? ' neg' : '';
-      // NO_EXCHANGE products have no price to compare: show the unit cost ($/u) instead of $/h.
-      // $/u = total cost of making 1 unit (inputs + worker + admin), in retail and production.
-      const unit_cost = is_no_exchange(t.kind)
-        ? (state.tab === 'production' ? (g ? g.cost_u : null) : own_cost(t.kind)) : null;
-      const headline = is_no_exchange(t.kind)
-        ? `$/u: ${unit_cost != null ? round2(unit_cost) : '—'}`
-        : g ? '$/h: ' + hour : '';
+      // NO_EXCHANGE products have no price to compare: their row shows a $/u table instead of $/h (see below).
+      const unit_cost = pc ? unit_cost_of(t.kind, pc) : null;
+      const headline = g ? '$/h: ' + hour : '';
       // Production, light blue: also subtracts fee and transport = net profit
       const net = has_profit && state.tab === 'production'
         ? `<span class="net${g.hour < 0 ? ' neg' : ''}" title="${translate('net_title')}">${fmt(Math.round(g.hour))}</span>`
@@ -938,12 +981,20 @@
         // NO_EXCHANGE: no u/h, $/day or prices; quality stars (− ★N +) and the $/u at that quality.
         const stars = quality_stars(t.kind);
         const q_cost = unit_cost != null ? unit_cost * (1 + stars * quality_pct() / 100) : null;
+        // Table: label | value. Row 1 = name | $/u; row 2 = − ★N + | $/u at that quality;
+        // row 3 = time to build 1 unit in one building level, as the game shows it
+        // ("Units an hour 0.06 (15h 49m to produce 1)"): not multiplied by the production level setting.
+        const uh_level_1 = production_units_per_hour(t.kind, true);
+        const build_hours = uh_level_1 > 0 ? 1 / uh_level_1 : null;
         info.innerHTML = `
-          <div class="line1"><span class="name"></span><span class="uh">${headline}</span></div>
-          <div class="quality_line" title="${translate('quality_title', { pct: quality_pct() })}">
-            <button class="q_btn q_minus">−</button><span class="stars">★${stars}</span><button class="q_btn q_plus">+</button>
-            <span class="q_cost">$/u: ${q_cost != null ? round2(q_cost) : '—'}</span>
-          </div>`;
+          <table class="cost_table">
+            <tr><td class="label name"></td><td class="value">$/u: ${unit_cost != null ? round2(unit_cost) : '—'}</td></tr>
+            <tr class="quality_line" title="${translate('quality_title', { pct: quality_pct() })}">
+              <td class="label"><button class="q_btn q_minus">−</button><span class="stars">★${stars}</span><button class="q_btn q_plus">+</button></td>
+              <td class="value">$/u: ${q_cost != null ? round2(q_cost) : '—'}</td>
+            </tr>
+            <tr title="${translate('build_time_title')}"><td class="label">${translate('build_time')}</td><td class="value">${build_hours != null ? fmt_duration(build_hours) : '—'}</td></tr>
+          </table>`;
         const set_stars = (n) => {
           state.quality[t.kind] = Math.min(Math.max(n, 0), MAX_QUALITY);
           if (!state.quality[t.kind]) delete state.quality[t.kind];
@@ -1031,13 +1082,13 @@
       img.onerror = () => { img.style.visibility = 'hidden'; };
       const cb = document.createElement('input');
       cb.type = 'checkbox';
-      // NO_EXCHANGE products start checked (produced); unchecking marks them as bought (cost unknown).
+      // NO_EXCHANGE products start checked (components + wages + admin); unchecked = components only.
       cb.checked = is_produced(it.k);
       cb.disabled = cp == null;
       cb.onchange = () => {
         if (is_no_exchange(it.k)) {
           if (cb.checked) delete state.source[it.k];   // default: produced
-          else state.source[it.k] = 'bought';
+          else state.source[it.k] = 'components';
         } else if (cb.checked) state.source[it.k] = 'produced';
         else delete state.source[it.k];
         save_state();
@@ -1716,7 +1767,7 @@
   // Sales calculator of the game at building level 1: units sold/h and revenue less wages per unit
   // at the suggested retail price (average price rounded as on the sell screen).
   function store_sales_level_1(kind) {
-    const store = SIMCO_STORES.find(s => s.kinds.includes(kind));
+    const store = store_of(kind);
     if (!store || store.id === 'r') return null;
     const models = SIMCO_RETAIL_MODEL[String(state.economy)];
     let model = models && models[kind];

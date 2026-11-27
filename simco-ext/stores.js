@@ -145,14 +145,14 @@ const SIMCO_STORES = [
    99
   ]
  },
- // Not game stores: products of the Hangar, Vertical Integration Facility and Aerospace Factory
- // that cannot be sold on the exchange,
- // listed in the Space tab with the Sales Office formula and wage (retail_as).
+ // Not game stores: products of the Hangar, Vertical Integration Facility, Aerospace Electronics
+ // and Aerospace Factory that cannot be sold on the exchange,
+ // listed in the Space tab with the Sales Office formula (retail_as) and the wage of the factory that makes them.
  {
   "id": "hangar_retail",
   "icon": "🛩️",
   "name": "Hangar",
-  "wage": 586.5,
+  "wage": 759.0,
   "retail_as": "B",
   "tab": "space",
   "kinds": [
@@ -165,12 +165,23 @@ const SIMCO_STORES = [
   "id": "vif_retail",
   "icon": "🚀",
   "name": "Vertical Integration Facility",
-  "wage": 586.5,
+  "wage": 759.0,
   "retail_as": "B",
   "tab": "space",
   "kinds": [
    91,
    94
+  ]
+ },
+ {
+  "id": "aerospace_electronics_retail",
+  "icon": "📡",
+  "name": "Aerospace Electronics",
+  "wage": 724.5,
+  "retail_as": "B",
+  "tab": "space",
+  "kinds": [
+   99
   ]
  },
  {
