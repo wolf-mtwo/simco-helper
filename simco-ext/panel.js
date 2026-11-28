@@ -94,6 +94,8 @@
     state.transport_price = typeof s.transport_price === 'number' ? s.transport_price : null;
     state.economy = typeof s.economy === 'number' ? s.economy : SIMCO_ECONOMY_DEFAULT;
     state.source = s.source && typeof s.source === 'object' ? s.source : {};
+    // Older versions saved the NO_EXCHANGE unchecked state ('bought' / 'components'): drop it.
+    for (const [k, v] of Object.entries(state.source)) if (v === 'bought' || v === 'components') delete state.source[k];
     state.quality = s.quality && typeof s.quality === 'object' ? s.quality : {};
     state.quality_pct = Number.isFinite(s.quality_pct) && s.quality_pct >= 0 && s.quality_pct <= 9.99 ? s.quality_pct : 1.5;
     state.calc.rows = Array.isArray(s.calc_rows) ? s.calc_rows.filter(r => r && calc_type_of(r.type)) : [];
@@ -227,6 +229,7 @@
       .cost_table { width: 100%; table-layout: fixed; }
       .cost_table .label { padding-right: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .cost_table .label.name { font-size: 12px; font-weight: 600; }
+      .cost_table .label.uh_label { color: #4cd07d; }
       .cost_table td.value { width: 50%; }
       .cost_table .value { text-align: right; color: #ffd75e; font-weight: 700; }
       .cost_table .q_btn {
@@ -544,8 +547,10 @@
   const clamp_quality_pct = (v) => Math.round(Math.min(Math.max(Number(v) || 0, 0), MAX_QUALITY_PCT) * 100) / 100;
   const quality_pct = () => clamp_quality_pct(state.quality_pct);
   // NO_EXCHANGE products have no exchange price. Checked (default): cost = components + worker + admin.
-  // Unchecked (source 'components'): cost = components only. 'bought' is the old name of 'components'.
-  const is_components_only = (kind) => state.source[kind] === 'components' || state.source[kind] === 'bought';
+  // Unchecked: cost = components only. Kept in memory only (not saved): after a page refresh every
+  // NO_EXCHANGE product is checked again.
+  const components_only = new Set();
+  const is_components_only = (kind) => components_only.has(kind);
   const is_produced = (kind) => is_no_exchange(kind) ? !is_components_only(kind) : state.source[kind] === 'produced';
   // A NO_EXCHANGE product as a ticker-like entry without price (the ticker never brings it).
   const no_exchange_entry = (kind) => is_no_exchange(kind) ? { kind, image: SIMCO_SPECIAL_PRODUCTS[kind].image, price: null } : null;
@@ -982,10 +987,8 @@
         const stars = quality_stars(t.kind);
         const q_cost = unit_cost != null ? unit_cost * (1 + stars * quality_pct() / 100) : null;
         // Table: label | value. Row 1 = name | $/u; row 2 = − ★N + | $/u at that quality;
-        // row 3 = time to build 1 unit in one building level, as the game shows it
-        // ("Units an hour 0.06 (15h 49m to produce 1)"): not multiplied by the production level setting.
-        const uh_level_1 = production_units_per_hour(t.kind, true);
-        const build_hours = uh_level_1 > 0 ? 1 / uh_level_1 : null;
+        // row 3 = u/h (green, like the u/h of other rows) | time to build 1 unit (1 / u/h at your production level).
+        const build_hours = pc && pc.uh > 0 ? 1 / pc.uh : null;
         info.innerHTML = `
           <table class="cost_table">
             <tr><td class="label name"></td><td class="value">$/u: ${unit_cost != null ? round2(unit_cost) : '—'}</td></tr>
@@ -993,7 +996,7 @@
               <td class="label"><button class="q_btn q_minus">−</button><span class="stars">★${stars}</span><button class="q_btn q_plus">+</button></td>
               <td class="value">$/u: ${q_cost != null ? round2(q_cost) : '—'}</td>
             </tr>
-            <tr title="${translate('build_time_title')}"><td class="label">${translate('build_time')}</td><td class="value">${build_hours != null ? fmt_duration(build_hours) : '—'}</td></tr>
+            <tr title="${translate('build_time_title')}"><td class="label uh_label">${pc && pc.uh > 0 ? fmt(Math.round(pc.uh * (pc.uh >= 10 ? 10 : 1000)) / (pc.uh >= 10 ? 10 : 1000)) + ' u/h' : 'u/h: —'}</td><td class="value">${build_hours != null ? fmt_duration(build_hours) : '—'}</td></tr>
           </table>`;
         const set_stars = (n) => {
           state.quality[t.kind] = Math.min(Math.max(n, 0), MAX_QUALITY);
@@ -1087,9 +1090,13 @@
       cb.disabled = cp == null;
       cb.onchange = () => {
         if (is_no_exchange(it.k)) {
-          if (cb.checked) delete state.source[it.k];   // default: produced
-          else state.source[it.k] = 'components';
-        } else if (cb.checked) state.source[it.k] = 'produced';
+          // Not saved: back to checked on the next page refresh.
+          if (cb.checked) components_only.delete(it.k);
+          else components_only.add(it.k);
+          render_list();
+          return;
+        }
+        if (cb.checked) state.source[it.k] = 'produced';
         else delete state.source[it.k];
         save_state();
         render_list();
