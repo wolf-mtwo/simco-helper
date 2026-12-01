@@ -51,6 +51,8 @@
     source: {},            // kind -> 'produced' (if missing, the market price is used)
     quality: {},           // NO_EXCHANGE kind -> quality stars chosen on its row (missing = 0)
     quality_pct: 1.5,      // extra cost per quality star, in % (0 to 9.99, 2 decimals)
+    personal_price: {},    // retail kind -> personal buying price typed on its row (missing or 0 = Exchange price / own cost)
+    retail_quality: {},    // retail kind -> quality typed on its row (missing or 0 = general quality)
     language: 'es',
     sections: { contact: false, settings: false, warehouse: false, ai: false },  // open/closed dropdowns
     fee_version: 2,        // fee migration version (see startup)
@@ -73,6 +75,7 @@
     return { bonus: state.bonus, server: state.server, transport_price: state.transport_price,
       economy: state.economy, source: state.source, tab: state.tab, active: state.active, sort: state.sort,
       quality: state.quality, quality_pct: state.quality_pct,
+      personal_price: state.personal_price, retail_quality: state.retail_quality,
       calc_rows: state.calc.rows, calc_hours: state.calc.hours };
   }
   // Building filters: only known ids; a list with only old ids keeps the current one.
@@ -97,6 +100,8 @@
     // Older versions saved the NO_EXCHANGE unchecked state ('bought' / 'components'): drop it.
     for (const [k, v] of Object.entries(state.source)) if (v === 'bought' || v === 'components') delete state.source[k];
     state.quality = s.quality && typeof s.quality === 'object' ? s.quality : {};
+    state.personal_price = s.personal_price && typeof s.personal_price === 'object' ? s.personal_price : {};
+    state.retail_quality = s.retail_quality && typeof s.retail_quality === 'object' ? s.retail_quality : {};
     state.quality_pct = Number.isFinite(s.quality_pct) && s.quality_pct >= 0 && s.quality_pct <= 9.99 ? s.quality_pct : 1.5;
     state.calc.rows = Array.isArray(s.calc_rows) ? s.calc_rows.filter(r => r && calc_type_of(r.type)) : [];
     // Saved by an older version (or a realm seen for the first time): keep the current values.
@@ -110,7 +115,7 @@
   function save_state() {
     if (!state_loaded) return;
     state.realms[state.realm] = realm_snapshot();
-    const { bonus, server, transport_price, economy, source, quality, quality_pct, tab, active, sort, calc, ...shared } = state;
+    const { bonus, server, transport_price, economy, source, quality, quality_pct, personal_price, retail_quality, tab, active, sort, calc, ...shared } = state;
     chrome.storage.local.set({ simco_helper: { ...shared, calc: { open: calc.open } } });  // calc.open is read by content.js
   }
 
@@ -224,6 +229,13 @@
         background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.25); border-radius: 3px;
       }
       .sort + .quality_pct, .quality_pct + .all_toggle { margin-left: 6px; }
+      /* Store tab: button that puts every row's quality and Buy price back to 0 (general values). */
+      .reset_btn + .all_toggle { margin-left: 6px; }
+      .reset_btn {
+        margin-left: auto; padding: 1px 4px; background: transparent; color: #fff; cursor: pointer; text-shadow: none;
+        border: 1px solid rgba(255,255,255,.3); border-radius: 4px; font: 11px system-ui, sans-serif;
+      }
+      .reset_btn[disabled] { opacity: .35; cursor: default; }
       .cost_table { border-collapse: collapse; font-size: 11px; }
       .cost_table td { padding: 0; height: 16px; line-height: 16px; vertical-align: middle; }
       .cost_table { width: 100%; table-layout: fixed; }
@@ -282,9 +294,59 @@
       }
       .main { display: flex; align-items: center; gap: 8px; height: 50px; }
       /* Product icon at the full height of the row's top part (50px), no margin or padding. */
-      .main > img, .main > .encyclopedia img { width: 50px; height: 50px; margin: 0; padding: 0; object-fit: contain; flex: none; background: transparent; display: block; }
-      .main > .encyclopedia { display: block; flex: none; margin: 0; padding: 0; line-height: 0; cursor: pointer; }
-      .main > .encyclopedia:hover img { filter: brightness(1.25); }
+      .main > img { width: 50px; height: 50px; margin: 0; padding: 0; object-fit: contain; flex: none; background: transparent; display: block; }
+      /* Product icon split in two on hover: left half = encyclopedia, right half = components tree. */
+      .icon_wrap { position: relative; width: 50px; height: 50px; flex: none; line-height: 0; }
+      .icon_wrap > img { width: 50px; height: 50px; margin: 0; padding: 0; object-fit: contain; display: block; background: transparent; }
+      .icon_wrap .half {
+        position: absolute; top: 0; bottom: 0; width: 50%; margin: 0; padding: 0; border: 0; box-sizing: border-box;
+        display: flex; align-items: center; justify-content: center; cursor: pointer;
+        background: transparent; color: #fff; font: 14px/1 system-ui, sans-serif; text-decoration: none; opacity: 0;
+      }
+      .icon_wrap .half.wiki { left: 0; border-radius: 4px 0 0 4px; }
+      .icon_wrap .half.tree { right: 0; border-radius: 0 4px 4px 0; border-left: 1px solid rgba(255,255,255,.35); }
+      .icon_wrap:hover .half { opacity: 1; background: rgba(0,0,0,.45); }
+      .icon_wrap .half:hover { background: rgba(76,208,125,.45); }
+
+      /* Components tree: dialog in the center of the screen, drawn top-down (parent above its components). */
+      .tree_backdrop { position: fixed; inset: 0; z-index: 2147483647; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; }
+      .tree_backdrop[hidden] { display: none; }
+      .tree_dialog {
+        min-width: 320px; max-width: calc(100vw - 40px); max-height: 86vh; display: flex; flex-direction: column;
+        background: #0c0f13; color: #fff; border: 1px solid rgba(255,255,255,.25); border-radius: 8px;
+        font: 12px/1.3 system-ui, sans-serif; box-shadow: 0 6px 24px rgba(0,0,0,.7);
+      }
+      .tree_head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,.15); }
+      .tree_head img { width: 28px; height: 28px; object-fit: contain; }
+      .tree_head .t { flex: 1; font-weight: 700; font-size: 13px; }
+      .tree_head input { width: 56px; padding: 2px 4px; background: transparent; color: #fff; text-align: right;
+        border: 1px solid rgba(255,255,255,.25); border-radius: 4px; font: 12px system-ui, sans-serif; }
+      .tree_head .close { background: transparent; border: 0; color: #fff; cursor: pointer; font-size: 14px; }
+      .tree_body { overflow: auto; padding: 10px; }
+      .tree_wrap { width: max-content; margin: 0 auto; }
+      .tnode { display: flex; flex-direction: column; align-items: center; }
+      .tkids { display: flex; align-items: flex-start; position: relative; padding-top: 12px; }
+      .tkids[hidden] { display: none; }
+      /* Lines: down from the parent, across the components, and down to each one. */
+      .tkids::before { content: ''; position: absolute; top: 0; left: 50%; height: 12px; border-left: 1px solid rgba(255,255,255,.35); }
+      .tkids > .tnode { position: relative; padding: 12px 3px 0; }
+      .tkids > .tnode::before { content: ''; position: absolute; top: 0; left: 0; right: 0; border-top: 1px solid rgba(255,255,255,.35); }
+      .tkids > .tnode:first-child::before { left: 50%; }
+      .tkids > .tnode:last-child::before { right: 50%; }
+      .tkids > .tnode:only-child::before { display: none; }
+      .tkids > .tnode::after { content: ''; position: absolute; top: 0; left: 50%; height: 12px; border-left: 1px solid rgba(255,255,255,.35); }
+      .tcard { display: flex; flex-direction: column; align-items: center; width: 62px; }
+      .tcard .ico { position: relative; width: 32px; height: 32px; }
+      .tcard .ico img { width: 32px; height: 32px; object-fit: contain; display: block; }
+      .tcard .ico .amt { position: absolute; right: -14px; bottom: -2px; font: 700 10px system-ui, sans-serif; color: #ffd166; text-shadow: 0 0 3px #000, 0 0 2px #000; white-space: nowrap; }
+      .tcard.has_kids .ico { cursor: pointer; }
+      .tcard.folded .ico::after { content: '+'; position: absolute; left: -8px; top: -4px; font: 700 12px system-ui, sans-serif; color: #4cd07d; }
+      /* Box split in two: price on top, % below. */
+      .tbox { margin-top: 3px; width: 100%; border: 1px solid rgba(255,255,255,.25); border-radius: 4px; overflow: hidden; text-align: center; font-size: 10px; }
+      .tbox .tp { padding: 1px 2px; color: #7fd7ff; border-bottom: 1px solid rgba(255,255,255,.25); white-space: nowrap; }
+      .tbox .tq { padding: 1px 2px; color: #4cd07d; font-weight: 700; }
+      .tree_sub { color: #aaa; font-size: 10px; letter-spacing: .06em; margin: 14px 0 6px; border-top: 1px solid rgba(255,255,255,.15); padding-top: 8px; }
+      .traw { display: flex; flex-wrap: wrap; gap: 8px 10px; max-width: 640px; }
       .extras {
         height: 25px; display: flex; align-items: center; justify-content: flex-start; gap: 10px;
         padding-left: 0; overflow-x: auto; overflow-y: hidden; white-space: nowrap;
@@ -318,6 +380,20 @@
       .line2 { display: grid; grid-template-columns: 1fr 1fr; font-size: 11px; color: #4cd07d; margin-top: 1px; }
       .line2.neg { color: #e06767; }
       .prices { font-size: 11px; color: #e6e6e6; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      /* Retail rows: one more line (price and quality inputs), so the row is taller than 75px. */
+      .row.tall { height: auto; max-height: none; }
+      .row.tall .main { height: auto; min-height: 50px; padding: 2px 0; }
+      .row_inputs { display: flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 11px; color: #ddd; }
+      .row_label { flex: none; }
+      /* Retail row inputs: selling price and quality (empty = suggested price / general quality). */
+      .row_input {
+        flex: none; height: 16px; padding: 0 2px; margin: 0; box-sizing: border-box; text-align: right;
+        background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.3); border-radius: 3px;
+        font: 10px system-ui, sans-serif;
+      }
+      .row_input.personal_price_input { width: 70px; }
+      .row_input.quality_input { width: 40px; }
+      .row_star { flex: none; color: #ffd166; margin-left: 6px; }
       .up { color: #4cd07d; } .down { color: #e06767; }
       .empty { padding: 12px; color: #ddd; }
 
@@ -390,6 +466,7 @@
         box-shadow: 0 2px 8px rgba(0,0,0,.6);
       }
     </style>
+    <div class="tree_backdrop" hidden><div class="tree_dialog"></div></div>
     <div class="tip" hidden></div>
     <div class="panel">
       <button class="toggle" data-i18n_title="toggle_title">»</button>
@@ -409,7 +486,7 @@
         <label><span data-i18n="quality">Product quality</span>
           <span class="field">Q<input type="number" step="1" min="0" max="12" data-key="quality"></span></label>
         <label><span data-i18n="admin">Administration overhead</span>
-          <span class="field"><input type="number" step="0.01" data-key="admin">%</span></label>
+          <span class="field"><input type="number" step="1" data-key="admin">%</span></label>
         <label><span data-i18n="prod_speed">Production speed</span>
           <span class="field"><input type="number" step="1" data-key="prod_speed">%</span></label>
         <label><span data-i18n="sales_speed">Sales speed</span>
@@ -480,6 +557,8 @@
   const $ai_warning = root.querySelector('.ai_warning');
   root.querySelector('.ext_name').textContent = chrome.runtime.getManifest().name;
   const $tip = root.querySelector('.tip');
+  const $tree_backdrop = root.querySelector('.tree_backdrop');
+  const $tree_dialog = root.querySelector('.tree_dialog');
 
   // ---------- custom tooltip (black background) ----------
   // Native `title`s cannot be styled: on hover we move the text to data-tip
@@ -597,6 +676,15 @@
       || SIMCO_STORES.find(has);
   }
 
+  // Price and quality typed on a retail row; 0 or empty = the general value.
+  const retail_quality_of = (kind) => {
+    const q = parseInt(state.retail_quality[kind], 10);
+    return q > 0 ? Math.min(q, MAX_QUALITY) : (state.bonus.quality || 0);
+  };
+  // Personal price (buying price) of a retail product: the one typed on the row, or the Exchange price / own cost.
+  const has_personal_price = (kind) => Number(state.personal_price[kind]) > 0;
+  const personal_price_of = (kind) => has_personal_price(kind) ? Number(state.personal_price[kind]) : input_cost(kind);
+
   // Store: selling price that leaves the most money per hour, buying at the Exchange price.
   function calc_store(kind) {
     const store = store_of(kind);
@@ -610,10 +698,11 @@
     const recipe = SIMCO_RECIPES[kind];
     const weather = recipe && recipe.season === 'z' && state.server ? state.server : null;
     const wages_hour = store.wage * store_level() * admin_mult();
-    const cost = input_cost(kind);
+    const cost = personal_price_of(kind);
     if (cost == null) return null;
+    const quality = retail_quality_of(kind);
     const evaluate = (price) => {
-      const uh = store_units_per_hour(store.retail_as || store.id, model, state.bonus.quality || 0, r.saturation, price, state.bonus.sales_speed, store_level(), weather);
+      const uh = store_units_per_hour(store.retail_as || store.id, model, quality, r.saturation, price, state.bonus.sales_speed, store_level(), weather);
       if (!(uh > 0)) return null;
       const rlw = price - wages_hour / uh;                       // Revenue less wages per unit
       const worker_hour = store.wage * store_level();             // "Worker wages: $311/hour"
@@ -826,7 +915,28 @@
       $buildings.appendChild(sel);
     }
     if (q_label) $buildings.appendChild(q_label);
+    if (state.tab === 'store') $buildings.appendChild(build_clear_button());
     $buildings.appendChild(all_label);
+  }
+
+  // Store tab: "Clear" puts the quality and the Buy price of every row of this tab back to 0 (general
+  // quality, Exchange price / own cost). Only products of this tab; the Space tab keeps its values.
+  const CLEAR_KEYS = ['retail_quality', 'personal_price'];
+  function build_clear_button() {
+    const kinds = new Set();
+    for (const e of TABS.store.buildings) e.kinds.forEach(k => kinds.add(String(k)));
+    const b = document.createElement('button');
+    b.className = 'reset_btn';
+    b.textContent = translate('clear');
+    b.title = translate('clear_title');
+    b.disabled = !CLEAR_KEYS.some(key => Object.keys(state[key]).some(k => kinds.has(k)));
+    b.onclick = () => {
+      for (const key of CLEAR_KEYS) for (const k of Object.keys(state[key])) if (kinds.has(k)) delete state[key][k];
+      save_state();
+      render_buildings();
+      render_list();
+    };
+    return b;
   }
 
   function render_settings() {
@@ -926,7 +1036,7 @@
       } else if (g && retail_mode()) {
         row.title = (pc ? cost_breakdown + '\n\n' : '') + `${translate('exchange_price')}: ${typeof t.price === 'number' ? round2(t.price) : '—'}\n` +
           `Worker wages: $${fmt(Math.round(g.worker_hour))}/hour · Admin: $${round2(g.admin_hour)}/hour\n` +
-          `${translate('product_cost')}: ${round2(g.cost)} (${is_produced(t.kind) ? translate('src_produced') : translate('src_market')})\n` +
+          `${translate('product_cost')}: ${round2(g.cost)} (${has_personal_price(t.kind) ? translate('src_personal') : is_produced(t.kind) ? translate('src_produced') : translate('src_market')})\n` +
           `${translate('avg_retail')}: ${fmt(retail.get(t.kind).average_price)}\n` +
           (g.optimal ? `${translate('optimal')}: ${round2(g.optimal.price)} → $/h ${fmt(Math.round(g.optimal.hour))}\n` : '') +
           `${translate('rlw')}: ${round2(g.rlw)} ${translate('per_unit')}\n` +
@@ -1011,22 +1121,84 @@
           <div class="line1"><span class="name"></span><span class="uh${neg}">${headline}</span>${net}</div>
           <div class="line2${neg}"><span>${uh || 'u/h: —'}</span><span>${translate('per_day')}: ${day}</span></div>
           <div class="prices">${prices}</div>`;
+        // Retail: price and quality inputs on their own line; the row grows past the 50px of the icon.
+        if (retail_mode()) {
+          const line = document.createElement('div');
+          line.className = 'row_inputs';
+          line.append(...retail_inputs(t.kind));
+          info.appendChild(line);
+          row.classList.add('tall');
+        }
       }
       info.querySelector('.name').textContent = uses_produced(t.kind) ? '🏭 ' + name : name;
 
       const main = document.createElement('div');
       main.className = 'main';
-      // The icon opens the product in the game encyclopedia (same tab, only on the user's click).
+      // Icon split on hover: left half opens the encyclopedia (same tab, only on the user's click),
+      // right half opens the components tree.
+      const icon = document.createElement('div');
+      icon.className = 'icon_wrap';
       const link = document.createElement('a');
-      link.className = 'encyclopedia';
+      link.className = 'half wiki';
       link.href = `${ENCYCLOPEDIA_URL}/${state.realm}/resource/${t.kind}/`;
       link.title = translate('open_encyclopedia');
-      link.appendChild(img);
-      main.append(link, info);
+      link.textContent = '📖';
+      const tree_btn = document.createElement('button');
+      tree_btn.className = 'half tree';
+      tree_btn.title = translate('open_tree');
+      tree_btn.textContent = '🌳';
+      tree_btn.onclick = (e) => { e.stopPropagation(); open_tree(t.kind); };
+      icon.append(img, link, tree_btn);
+      main.append(icon, info);
       row.appendChild(main);
       row.appendChild(build_extras(t.kind, base));
       $list.appendChild(row);
     }
+  }
+
+  // Retail row: personal price (buying) and quality inputs on their own line (empty or 0 = Exchange price or own cost / general quality).
+  // Saved per realm; the list is recalculated when the value is committed (change: Enter, leaving the box
+  // or each click on the arrows), not while typing. Arrows: price ± 1, quality ± 1. Shows 0 when not set.
+  function retail_inputs(kind) {
+    const make = (cls, key, default_text, title, parse) => {
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.min = '0';
+      input.className = 'row_input ' + cls;
+      input.title = title + '\n0 = ' + default_text;
+      input.dataset.kind = String(kind);
+      const v = state[key][kind];
+      input.value = v > 0 ? String(v) : '0';
+      input.addEventListener('keydown', e => e.stopPropagation());
+      input.addEventListener('click', e => e.stopPropagation());
+      input.addEventListener('change', () => {
+        const n = parse(input.value);
+        if (n > 0) state[key][kind] = n;
+        else delete state[key][kind];
+        save_state();
+        if (state.tab === 'store') render_buildings();   // turns the reset buttons on/off
+        render_list();
+        // The list was rebuilt: keep the focus on the same box so the arrows keep working.
+        const again = $list.querySelector(`.${cls}[data-kind="${kind}"]`);
+        if (again) again.focus();
+      });
+      return input;
+    };
+    const default_cost = input_cost(kind);
+    const personal = make('personal_price_input', 'personal_price', default_cost != null ? round2(default_cost) : '—',
+      translate('personal_price_title'), (v) => Math.round((parseFloat(v) || 0) * 100) / 100);
+    personal.step = '1';
+    const quality = make('quality_input', 'retail_quality', '★' + (state.bonus.quality || 0),
+      translate('row_quality_title'), (v) => Math.min(parseInt(v, 10) || 0, MAX_QUALITY));
+    quality.max = String(MAX_QUALITY);
+    quality.step = '1';
+    const label = document.createElement('span');
+    label.className = 'row_label';
+    label.textContent = translate('buy') + ':';
+    const star = document.createElement('span');
+    star.className = 'row_star';
+    star.textContent = '★';
+    return [label, personal, star, quality];
   }
 
   // "Hour: Sales $886 − Product $336 − Worker wages $311 − Admin $18.29 = $220"
@@ -1140,6 +1312,150 @@
   }
 
   function close_dialog() { $dialog.hidden = true; }
+
+  // ---------- components tree (centered dialog) ----------
+  // Drawn top-down: the product on top, its components side by side below it, down to the raw
+  // resources. Each card: amount needed for `units` units, its cost (market price or own production
+  // cost, as the panel's checkboxes say) and its share of its parent: the components of a card add up to 100%.
+  // At the end, every resource used, added up (share of the product's total).
+  const TREE_MAX_DEPTH = 15;
+  const TREE_FOLD_NODES = 60;   // more nodes than this: deep branches start folded
+  let tree_kind = null, tree_units = 1;
+
+  function build_tree(kind, qty, unit_cost, path = new Set()) {
+    const recipe = SIMCO_RECIPES[kind];
+    const children = [];
+    if (recipe && path.size < TREE_MAX_DEPTH && !path.has(kind)) {
+      const next = new Set(path).add(kind);
+      for (const [k, q] of Object.entries(recipe.inputs)) children.push(build_tree(Number(k), qty * q, unit_cost, next));
+    }
+    const c = unit_cost(kind);
+    return { kind, qty, cost: c == null ? null : c * qty, children };
+  }
+
+  function open_tree(kind) {
+    tree_kind = kind;
+    tree_units = 1;
+    render_tree();
+    $tree_backdrop.hidden = false;
+  }
+  function close_tree() { $tree_backdrop.hidden = true; tree_kind = null; }
+
+  function render_tree() {
+    if (tree_kind == null) return;
+    const base = image_base();
+    // input_cost can be recursive: one value per kind for this render.
+    const cost_cache = new Map();
+    const unit_cost = (k) => { if (!cost_cache.has(k)) cost_cache.set(k, input_cost(k)); return cost_cache.get(k); };
+    const root_node = build_tree(tree_kind, tree_units, unit_cost);
+    // Total = sum of the direct components; the product itself is shown as 100%.
+    const total = root_node.children.length && root_node.children.every(n => n.cost != null)
+      ? root_node.children.reduce((s, n) => s + n.cost, 0) : null;
+    root_node.cost = total;
+    const pct = (c, of) => c != null && of ? `${fmt(Math.round(c / of * 1000) / 10)}%` : '—';
+    const money = (c) => c != null ? '$' + round2(c) : '—';
+    const amount = (q) => fmt(q >= 100 ? Math.round(q * 10) / 10 : Math.round(q * 1000) / 1000);
+
+    // Card: icon (amount on its corner) and a box split in two: price on top, % below.
+    const card = (n, of, show_amount = true) => {
+      const c = document.createElement('div');
+      c.className = 'tcard';
+      const unit = unit_cost(n.kind);
+      c.title = `${name_of(n.kind)}\n${translate('tree_amount')}: ${amount(n.qty)}\n` +
+        `${translate('per_unit')}: ${unit != null ? '$' + round2(unit) : '—'}`;
+      const ico = document.createElement('div');
+      ico.className = 'ico';
+      const im = document.createElement('img');
+      const src = image_of(n.kind);
+      if (src) im.src = base + src;
+      im.alt = '';
+      im.onerror = () => { im.style.visibility = 'hidden'; };
+      ico.appendChild(im);
+      if (show_amount) {
+        const a = document.createElement('span');
+        a.className = 'amt';
+        a.textContent = '×' + amount(n.qty);
+        ico.appendChild(a);
+      }
+      const box = document.createElement('div');
+      box.className = 'tbox';
+      box.innerHTML = `<div class="tp">${money(n.cost)}</div><div class="tq">${pct(n.cost, of)}</div>`;
+      c.append(ico, box);
+      return c;
+    };
+
+    // Node: its card and, below, its components side by side. Clicking the icon folds the branch.
+    // Big trees start with the branches below the second level folded.
+    const count = (n) => 1 + n.children.reduce((s, k) => s + count(k), 0);
+    const fold_from = count(root_node) > TREE_FOLD_NODES ? 2 : Infinity;
+    // Sum of a node's components: the 100% its components are divided into (null if a price is missing).
+    const children_sum = (n) => n.children.every(k => k.cost != null) ? n.children.reduce((s, k) => s + k.cost, 0) : null;
+    // `of` = the parent's 100%; the product itself is 100% of its own components.
+    const node_el = (n, is_root = false, depth = 0, of = total) => {
+      const el = document.createElement('div');
+      el.className = 'tnode';
+      const c = card(n, of, !is_root);
+      el.appendChild(c);
+      if (n.children.length) {
+        const kids = document.createElement('div');
+        kids.className = 'tkids';
+        const kids_of = children_sum(n);
+        n.children.forEach(k => kids.appendChild(node_el(k, false, depth + 1, kids_of)));
+        el.appendChild(kids);
+        if (!is_root) {
+          c.classList.add('has_kids');
+          if (depth >= fold_from) { kids.hidden = true; c.classList.add('folded'); }
+          c.querySelector('.ico').onclick = () => { kids.hidden = !kids.hidden; c.classList.toggle('folded', kids.hidden); };
+        }
+      }
+      return el;
+    };
+
+    // Every resource used anywhere in the tree (components and raw resources), added up by kind.
+    // Their prices are not summed: a component's price already includes its own inputs.
+    const used = new Map();
+    const collect = (n) => { used.set(n.kind, (used.get(n.kind) || 0) + n.qty); n.children.forEach(collect); };
+    root_node.children.forEach(collect);
+    const used_nodes = [...used.entries()].map(([k, q]) => { const c = unit_cost(k); return { kind: k, qty: q, cost: c == null ? null : c * q, children: [] }; })
+      .sort((a, b) => (b.cost ?? -1) - (a.cost ?? -1));
+
+    $tree_dialog.innerHTML = `
+      <div class="tree_head">
+        <img alt=""><span class="t"></span>
+        <label title="${translate('tree_units_title')}">${translate('tree_units')} <input type="number" class="tree_units" min="1" step="1" value="${tree_units}"></label>
+        <button class="close" title="${translate('close')}">✕</button>
+      </div>
+      <div class="tree_body"><div class="tree_wrap"></div></div>`;
+    const head_img = $tree_dialog.querySelector('.tree_head img');
+    if (image_of(tree_kind)) head_img.src = base + image_of(tree_kind);
+    head_img.onerror = () => { head_img.style.visibility = 'hidden'; };
+    $tree_dialog.querySelector('.tree_head .t').textContent = `${name_of(tree_kind)} · ${translate('tree_title')}`;
+
+    const wrap = $tree_dialog.querySelector('.tree_wrap');
+    if (!root_node.children.length) {
+      wrap.innerHTML = `<div class="empty_small">${translate('no_inputs')}</div>`;
+    } else {
+      wrap.appendChild(node_el(root_node, true));
+      const sub = document.createElement('div');
+      sub.className = 'tree_sub';
+      sub.textContent = `${translate('tree_resources')} (${used_nodes.length})`;
+      const list = document.createElement('div');
+      list.className = 'traw';
+      used_nodes.forEach(n => list.appendChild(card(n, total)));
+      wrap.append(sub, list);
+    }
+
+    $tree_dialog.querySelector('.close').onclick = close_tree;
+    const units_input = $tree_dialog.querySelector('.tree_units');
+    units_input.addEventListener('keydown', e => e.stopPropagation());
+    units_input.addEventListener('change', () => {
+      const v = parseFloat(units_input.value);
+      tree_units = Number.isFinite(v) && v > 0 ? v : 1;
+      render_tree();
+    });
+  }
+  $tree_backdrop.addEventListener('click', (e) => { if (e.target === $tree_backdrop) close_tree(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$tree_backdrop.hidden) close_tree(); });
 
   let was_active = null;
   function render_power() {
