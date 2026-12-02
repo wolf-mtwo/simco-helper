@@ -36,7 +36,6 @@ function hide_badge() {
 
 function check() {
   if (window.__simco_helper_on === false) {
-    if (on_landscape !== null) chrome.runtime.sendMessage({ on_landscape: false }).catch(() => {});
     hide_badge(); on_landscape = null; return;
   }
   const now = is_landscape();
@@ -50,7 +49,6 @@ function check() {
     console.log('[SimCo Helper] Left Landscape:', location.href);
     hide_badge();
   }
-  chrome.runtime.sendMessage({ on_landscape: now }).catch(() => {});
 }
 
 check();

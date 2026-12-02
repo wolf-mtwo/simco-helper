@@ -28,7 +28,6 @@ Cada vez que cambia el código: tocá ↻ en la tarjeta de SimCo Helper y recarg
 | `stores.js` | Datos sacados del código del juego: constantes, tiendas, fábricas, recetas y modelo de retail (ver sección 5). |
 | `panel.js` | El panel: interfaz, cálculos y guardado de la configuración. **No hace pedidos al servidor**: solo usa lo que captura `hook.js`. |
 | `content.js` | Cartel verde "estás en Landscape", log de las respuestas en la consola y aviso de "listo" para que `hook.js` entregue lo que capturó antes. |
-| `background.js` | Pone **ON** sobre el ícono de la extensión cuando estás en Landscape. |
 | `endpoints.js` | **No se carga.** Catálogo de endpoints del juego encontrados, con ejemplos de pedido y respuesta. Incluye el de compra (`market-order/take`), que **no está conectado**. |
 | `icons/` | Íconos de 16, 32, 48 y 128 px y el `icon.svg` original. |
 | `DOCUMENTACION.md` | Este archivo. |
