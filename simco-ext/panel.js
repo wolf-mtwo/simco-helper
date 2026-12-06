@@ -13,6 +13,7 @@
   const warehouse = new Map();  // kind -> total amount in the warehouse (all qualities)
   const retail = new Map();     // kind -> { saturation, average_price } (from resources-retail-info)
   const production_mods = new Map(); // kind -> active speedModifier (%)
+  const market_offers = new Map();   // kind -> [{ price, quality, quantity }] (last market page the game loaded)
 
   // Hidden stores: Restaurant (r), its retail model is not supported yet; Sales Office (B), its products are
   // listed by the building that makes them in the Space tab (its formula is still used through retail_as).
@@ -384,6 +385,12 @@
       .row.tall { height: auto; max-height: none; }
       .row.tall .main { height: auto; min-height: 50px; padding: 2px 0; }
       .row_inputs { display: flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 11px; color: #ddd; }
+      .best_offers { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin-top: 3px; font-size: 10px; color: #ddd; }
+      .best_offer { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); border-radius: 3px;
+        color: #eee; font-size: 10px; padding: 1px 4px; cursor: pointer; }
+      .best_offer:hover { background: rgba(255,255,255,.2); }
+      .best_offer .star { color: #ffd166; }
+      .best_offer .hour { color: #ffd166; font-weight: 700; }
       .row_label { flex: none; }
       /* Retail row inputs: selling price and quality (empty = suggested price / general quality). */
       .row_input {
@@ -686,7 +693,8 @@
   const personal_price_of = (kind) => has_personal_price(kind) ? Number(state.personal_price[kind]) : input_cost(kind);
 
   // Store: selling price that leaves the most money per hour, buying at the Exchange price.
-  function calc_store(kind) {
+  // opts: { cost, quality } override the buying price and quality; no_optimal skips the optimal price search.
+  function calc_store(kind, opts = {}) {
     const store = store_of(kind);
     if (!store || store.id === 'r') return null;       // Restaurant: different model
     const models = SIMCO_RETAIL_MODEL[String(state.economy)];
@@ -698,9 +706,9 @@
     const recipe = SIMCO_RECIPES[kind];
     const weather = recipe && recipe.season === 'z' && state.server ? state.server : null;
     const wages_hour = store.wage * store_level() * admin_mult();
-    const cost = personal_price_of(kind);
+    const cost = opts.cost ?? personal_price_of(kind);
     if (cost == null) return null;
-    const quality = retail_quality_of(kind);
+    const quality = opts.quality ?? retail_quality_of(kind);
     const evaluate = (price) => {
       const uh = store_units_per_hour(store.retail_as || store.id, model, quality, r.saturation, price, state.bonus.sales_speed, store_level(), weather);
       if (!(uh > 0)) return null;
@@ -713,6 +721,7 @@
     // Selling price = the one the game suggests (average price, rounded as on the sell screen).
     const res = evaluate(Math.round(r.average_price * 10) / 10);
     if (!res) return null;
+    if (opts.no_optimal) return res;
 
     // Optimal price (the one with the most $/h), only as a reference in the tooltip.
     let optimal = null;
@@ -984,8 +993,10 @@
     const active = new Set(state.active[state.tab]);
 
     // Unified list: every kind of the active buildings, without repeats.
+    // No building selected = every building of the tab.
     const kinds = new Set();
-    for (const e of TABS[state.tab].buildings) if (active.has(e.id)) e.kinds.forEach(k => kinds.add(k));
+    const none_active = !TABS[state.tab].buildings.some(e => active.has(e.id));
+    for (const e of TABS[state.tab].buildings) if (none_active || active.has(e.id)) e.kinds.forEach(k => kinds.add(k));
 
     const rows = [...kinds]
       // Products not on the exchange (no ticker) are listed with their fixed image and no price.
@@ -1127,6 +1138,8 @@
           line.className = 'row_inputs';
           line.append(...retail_inputs(t.kind));
           info.appendChild(line);
+          const offers = best_offers_line(t.kind);
+          if (offers) info.appendChild(offers);
           row.classList.add('tall');
         }
       }
@@ -1629,6 +1642,51 @@
     $calc_total.innerHTML = html;
   }
 
+  // Best 3 market offers to buy and resell in a store: ranked by retail $/h with the offer's price as cost
+  // and its quality. Offers beaten by a cheaper one of the same or higher quality are skipped.
+  function best_retail_offers(kind, n = 3) {
+    const offers = market_offers.get(kind) || [];
+    const useful = offers.filter(a => !offers.some(b => b.price <= a.price && b.quality >= a.quality
+      && (b.price < a.price || b.quality > a.quality)));
+    const seen = new Set();
+    return useful
+      .filter(o => { const key = o.price + '|' + o.quality; if (seen.has(key)) return false; seen.add(key); return true; })
+      .map(o => ({ o, g: calc_store(kind, { cost: o.price, quality: Math.min(o.quality, MAX_QUALITY), no_optimal: true }) }))
+      .filter(x => x.g && Number.isFinite(x.g.hour))
+      .sort((a, b) => b.g.hour - a.g.hour)
+      .slice(0, n);
+  }
+
+  // Retail row: best 3 market offers of the product (only once the game loaded its market page).
+  // Clicking one fills the row's buying price and quality with it.
+  function best_offers_line(kind) {
+    const best = best_retail_offers(kind);
+    if (!best.length) return null;
+    const box = document.createElement('div');
+    box.className = 'best_offers';
+    const label = document.createElement('span');
+    label.className = 'row_label';
+    label.textContent = translate('best_offers') + ':';
+    box.appendChild(label);
+    best.forEach(({ o, g }, idx) => {
+      const b = document.createElement('button');
+      b.className = 'best_offer';
+      b.title = translate('best_offer_title', { price: round2(g.price), uh: round2(g.uh), rlw: round2(g.rlw), qty: fmt(o.quantity) });
+      b.innerHTML = `${idx + 1}. <span class="star">★${o.quality}</span> $${round2(o.price)} <span class="hour">$${fmt(Math.round(g.hour))}/h</span>`;
+      b.onclick = (e) => {
+        e.stopPropagation();
+        state.personal_price[kind] = o.price;
+        if (o.quality > 0) state.retail_quality[kind] = Math.min(o.quality, MAX_QUALITY);
+        else delete state.retail_quality[kind];
+        save_state();
+        if (state.tab === 'store') render_buildings();
+        render_list();
+      };
+      box.appendChild(b);
+    });
+    return box;
+  }
+
   root.querySelector('.calc_toggle').onclick = () => { state.calc.open = !state.calc.open; save_state(); render_calc(); update_activity(); };
   $calc_hours.addEventListener('keydown', e => e.stopPropagation());
   $calc_hours.addEventListener('change', () => {
@@ -1769,9 +1827,12 @@
     const m = url.match(/\/market\/\d+\/(\d+)\/?(\?|$)/);
     if (!m) return;
     const kind = Number(m[1]);
-    const prices = list.filter(o => o && o.kind === kind && typeof o.price === 'number').map(o => o.price);
-    if (!prices.length) return;
-    const price = Math.min(...prices);
+    const offers = list.filter(o => o && o.kind === kind && typeof o.price === 'number')
+      .map(o => ({ price: o.price, quality: Number(o.quality) || 0, quantity: Number(o.quantity) || 0 }));
+    if (!offers.length) return;
+    market_offers.set(kind, offers);
+    render_list();
+    const price = Math.min(...offers.map(o => o.price));
     const old = ticker.get(kind);
     if (old && old.price === price) return;
     ticker.set(kind, { ...(old || { kind, image: image_cache.get(kind) }), price, is_up: old ? price > old.price : false });
@@ -1899,7 +1960,7 @@
     try {
       sessionStorage.setItem(SESSION_KEY(realm), JSON.stringify({
         ticker: [...ticker], warehouse: [...warehouse], retail: [...retail],
-        production_mods: [...production_mods], finances: { ...finances }, my_buildings,
+        production_mods: [...production_mods], market_offers: [...market_offers], finances: { ...finances }, my_buildings,
         last_ticker, warehouse_loaded, retail_loaded
       }));
     } catch (err) { console.warn('[SimCo Helper] Could not save the session copy:', err); }
@@ -1907,7 +1968,7 @@
   function restore_realm(realm) {
     let m = null;
     try { m = JSON.parse(sessionStorage.getItem(SESSION_KEY(realm)) || 'null'); } catch {}
-    for (const [map, key] of [[ticker, 'ticker'], [warehouse, 'warehouse'], [retail, 'retail'], [production_mods, 'production_mods']]) {
+    for (const [map, key] of [[ticker, 'ticker'], [warehouse, 'warehouse'], [retail, 'retail'], [production_mods, 'production_mods'], [market_offers, 'market_offers']]) {
       map.clear();
       if (m && Array.isArray(m[key])) for (const [k, v] of m[key]) map.set(k, v);
     }
