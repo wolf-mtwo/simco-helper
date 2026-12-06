@@ -68,8 +68,9 @@ const SIMCO_I18N = {
     sort_title: 'Ordenar por',
     sort_exchange: '$/h Exchange',
     waiting: 'Esperando precios… Navega a EXCHANGE para cargar todos los precios actuales.',
+    load_data: 'Cargar datos',
+    display_all: 'Mostrar todo',
     off: 'Extensión apagada.',
-    no_buildings: 'No hay edificios activos.',
 
     // Rows
     buy: 'Compra',
@@ -217,8 +218,9 @@ const SIMCO_I18N = {
     sort_title: 'Sort by',
     sort_exchange: '$/h Exchange',
     waiting: 'Waiting for prices… Navigate to EXCHANGE to load all current prices.',
+    load_data: 'Load data',
+    display_all: 'Display all',
     off: 'Extension is off.',
-    no_buildings: 'No active buildings.',
 
     buy: 'Buy',
     sell: 'Sell',

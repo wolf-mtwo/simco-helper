@@ -79,14 +79,14 @@
       personal_price: state.personal_price, retail_quality: state.retail_quality,
       calc_rows: state.calc.rows, calc_hours: state.calc.hours };
   }
-  // Building filters: only known ids; a list with only old ids keeps the current one.
+  // Building filters: only known ids; a list with only old ids, or an empty one, starts with all of them on.
   function valid_active(saved_active, fallback) {
     const out = { ...fallback };
     if (!saved_active || typeof saved_active !== 'object') return out;
     for (const [tab, ids] of Object.entries(saved_active)) {
       if (!TABS[tab] || !Array.isArray(ids)) continue;
       const valid = ids.filter(id => TABS[tab].buildings.some(e => e.id === id));
-      if (valid.length || !ids.length) out[tab] = valid;
+      if (valid.length) out[tab] = valid;
     }
     return out;
   }
@@ -403,6 +403,12 @@
       .row_star { flex: none; color: #ffd166; margin-left: 6px; }
       .up { color: #4cd07d; } .down { color: #e06767; }
       .empty { padding: 12px; color: #ddd; }
+      /* Waiting message: big text and a button that opens the Exchange (product 1) so the game loads the prices. */
+      .empty.waiting { padding: 20px 14px; font-size: 16px; line-height: 1.4; text-align: center; }
+      .load_btn { display: inline-block; margin-top: 14px; padding: 8px 18px; font-size: 15px; font-weight: 700;
+        color: #111; background: #ffd166; border-radius: 5px; text-decoration: none; cursor: pointer; }
+      .load_btn:hover { background: #ffe08a; }
+      button.load_btn { border: none; font-family: inherit; }
 
       /* ----- left CALC panel ----- */
       .calc {
@@ -523,7 +529,7 @@
       </div>
       <div class="tabs"></div>
       <div class="buildings"></div>
-      <div class="list"><div class="empty" data-i18n="waiting">Waiting for prices… Navigate to EXCHANGE to load all current prices.</div></div>
+      <div class="list"><div class="empty waiting"><div data-i18n="waiting">Waiting for prices… Navigate to EXCHANGE to load all current prices.</div><a class="load_btn" href="https://www.simcompanies.com/market/resource/1/" data-i18n="load_data">Load data</a></div></div>
       <div class="dialog" hidden></div>
     </div>
     <div class="calc closed">
@@ -993,10 +999,8 @@
     const active = new Set(state.active[state.tab]);
 
     // Unified list: every kind of the active buildings, without repeats.
-    // No building selected = every building of the tab.
     const kinds = new Set();
-    const none_active = !TABS[state.tab].buildings.some(e => active.has(e.id));
-    for (const e of TABS[state.tab].buildings) if (none_active || active.has(e.id)) e.kinds.forEach(k => kinds.add(k));
+    for (const e of TABS[state.tab].buildings) if (active.has(e.id)) e.kinds.forEach(k => kinds.add(k));
 
     const rows = [...kinds]
       // Products not on the exchange (no ticker) are listed with their fixed image and no price.
@@ -1017,7 +1021,14 @@
       .sort((a, b) => (b.hour === a.hour ? a.name.localeCompare(b.name) : b.hour - a.hour));
 
     if (!rows.length) {
-      $list.innerHTML = `<div class="empty">${translate('no_buildings')}</div>`;
+      // No building selected ("All" unchecked): only a button that turns them all back on.
+      $list.innerHTML = `<div class="empty waiting"><button class="load_btn show_all_btn">${translate('display_all')}</button></div>`;
+      $list.querySelector('.show_all_btn').onclick = () => {
+        state.active[state.tab] = TABS[state.tab].buildings.map(e => e.id);
+        save_state();
+        render_buildings();
+        render_list();
+      };
       return;
     }
 
