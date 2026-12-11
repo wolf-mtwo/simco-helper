@@ -1636,6 +1636,20 @@
     if (!missing_price) {
       const left = r.net - inputs_cost;
       html += line(translate('calc_store_net_inputs'), left, left >= 0 ? 'up' : 'down', true);
+      // Production cost of the units sold: wages and admin of the factory that makes them (per unit × units sold).
+      const recipe = SIMCO_RECIPES[row.kind];
+      const factory = recipe && SIMCO_FACTORIES.find(f => f.id === recipe.building);
+      const uh = production_units_per_hour(row.kind, true);
+      if (factory && uh && r.sold > 0) {
+        // Inputs are already subtracted in the line above: production cost = factory wages + admin only.
+        const cost_u = factory.wage * admin_mult() / uh;
+        const production_cost = cost_u * r.sold;
+        const final = left - production_cost;
+        html += `<div class="calc_line" title="${translate('calc_production_cost_title')}">` +
+          `<span class="n">${translate('calc_production_cost')} · ${round2(r.sold)} × $${round2(cost_u)}</span>` +
+          `<span class="down">${money(-production_cost)}</span></div>` +
+          line(translate('calc_store_net_production'), final, final >= 0 ? 'up' : 'down', true);
+      }
     }
     return html;
   }
