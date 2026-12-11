@@ -1,7 +1,7 @@
 // SimCo Helper - panel.js
 // Right side panel (250px): Store / Production tabs, editable settings,
 // building icons to filter and a unified product list.
-// Left side panel: CALC (production calculator).
+// Left side panel: CALC (production calculator) and CHAIN (production chain with editable input prices).
 // The extension NEVER makes requests: it only listens to what the game asks for (via hook.js).
 
 (() => {
@@ -58,7 +58,8 @@
     sections: { contact: false, settings: false, warehouse: false, ai: false },  // open/closed dropdowns
     fee_version: 2,        // fee migration version (see startup)
     sort: 'hour',          // Production: 'hour' = yellow $/h · 'exchange' = light blue $/h (with fee and transport)
-    calc: { open: false, hours: 24, rows: [] },  // left CALC panel: rows = [{ type, level, kind }]
+    calc: { open: false, hours: 24, rows: [], view: 'calc' },  // left panel: rows = [{ type, level, kind }]; view = 'calc' | 'chain'
+    chain: { rows: [], prices: {} },  // CHAIN view: its own rows and input kind -> price typed (missing = market price)
     realm: 0,              // current realm (read from the URLs the game requests)
     realms: {},            // realm -> its own settings (see realm_snapshot)
     companies: {}          // company id -> { realm, name, level, max_buildings } (from /players/me/companies/)
@@ -77,7 +78,8 @@
       economy: state.economy, source: state.source, tab: state.tab, active: state.active, sort: state.sort,
       quality: state.quality, quality_pct: state.quality_pct,
       personal_price: state.personal_price, retail_quality: state.retail_quality,
-      calc_rows: state.calc.rows, calc_hours: state.calc.hours };
+      calc_rows: state.calc.rows, calc_hours: state.calc.hours,
+      chain_rows: state.chain.rows, chain_prices: state.chain.prices };
   }
   // Building filters: only known ids; a list with only old ids, or an empty one, starts with all of them on.
   function valid_active(saved_active, fallback) {
@@ -105,6 +107,8 @@
     state.retail_quality = s.retail_quality && typeof s.retail_quality === 'object' ? s.retail_quality : {};
     state.quality_pct = Number.isFinite(s.quality_pct) && s.quality_pct >= 0 && s.quality_pct <= 9.99 ? s.quality_pct : 1.5;
     state.calc.rows = Array.isArray(s.calc_rows) ? s.calc_rows.filter(r => r && calc_type_of(r.type)) : [];
+    state.chain.rows = Array.isArray(s.chain_rows) ? s.chain_rows.filter(r => r && calc_type_of(r.type)) : [];
+    state.chain.prices = s.chain_prices && typeof s.chain_prices === 'object' ? s.chain_prices : {};
     // Saved by an older version (or a realm seen for the first time): keep the current values.
     state.active = valid_active(s.active, state.active);
     if (TABS[s.tab]) state.tab = s.tab;
@@ -116,8 +120,8 @@
   function save_state() {
     if (!state_loaded) return;
     state.realms[state.realm] = realm_snapshot();
-    const { bonus, server, transport_price, economy, source, quality, quality_pct, personal_price, retail_quality, tab, active, sort, calc, ...shared } = state;
-    chrome.storage.local.set({ simco_helper: { ...shared, calc: { open: calc.open } } });  // calc.open is read by content.js
+    const { bonus, server, transport_price, economy, source, quality, quality_pct, personal_price, retail_quality, tab, active, sort, calc, chain, ...shared } = state;
+    chrome.storage.local.set({ simco_helper: { ...shared, calc: { open: calc.open, view: calc.view } } });  // calc.open is read by content.js
   }
 
   // ---------- UI (Shadow DOM so the game CSS cannot affect it) ----------
@@ -424,6 +428,15 @@
         writing-mode: vertical-rl; font: 700 10px system-ui, sans-serif; letter-spacing: .1em;
         text-shadow: 0 0 3px #000; cursor: pointer;
       }
+      .calc_toggle.chain_toggle { top: calc(50% + 60px); height: 64px; }
+      .calc:not(.closed) .calc_toggle.on { color: #ffd166; }
+      .calc.view_chain .calc_view, .calc:not(.view_chain) .chain_view { display: none; }
+      .chain_view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+      .chain_prices { padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,.25); max-height: 45vh; overflow-y: auto; }
+      .chain_prices .sub { color: #aaa; font-size: 10px; letter-spacing: .06em; margin: 0 0 2px; }
+      .chain_prices .sum { display: flex; justify-content: space-between; font-weight: 700; margin-top: 4px; font-size: 12px; }
+      .calc input.chain_price { width: 72px; flex: none; padding: 1px 3px; font-size: 11px; }
+      .calc input.chain_price.edited { border-color: #ffd166; color: #ffd166; }
       .calc_head {
         display: flex; align-items: center; justify-content: space-between;
         padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,.15);
@@ -448,6 +461,9 @@
       .calc_row .head { display: flex; align-items: center; gap: 4px; }
       .calc_row .head select { flex: 1; min-width: 0; }
       .calc_row .head input { width: 36px; }
+      .calc_row .head .row_star { margin-left: 0; }
+      .calc_row .head input.quality { width: 32px; }
+      .calc_row .head input.quality.edited { border-color: #ffd166; color: #ffd166; }
       .calc_row .remove { background: transparent; border: 0; color: #e06767; cursor: pointer; font-size: 14px; padding: 0 2px; }
       .calc_prods { display: flex; flex-wrap: wrap; gap: 2px; margin: 4px 0; }
       .calc_prod { width: 26px; height: 26px; padding: 1px; border: 1px solid transparent; border-radius: 4px; background: transparent; cursor: pointer; }
@@ -460,6 +476,13 @@
       .calc_prod.sel { border-color: #4cd07d; background: rgba(76,208,125,.15); }
       .calc_res { font-size: 11px; color: #ddd; }
       .calc_res b { color: #ffd166; }
+      .calc_res b.up { color: #4cd07d; } .calc_res b.down { color: #e06767; }
+      .calc_line { display: flex; align-items: center; gap: 4px; font-size: 11px; color: #ddd; padding: 1px 0; }
+      .calc_line > span:last-child { margin-left: auto; flex: none; }
+      .calc_line .n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .calc_line img { width: 16px; height: 16px; object-fit: contain; flex: none; }
+      .calc_line.bold { font-weight: 700; color: #fff; }
+      .calc_line .up { color: #4cd07d; } .calc_line .down { color: #e06767; }
       .calc_item { display: flex; align-items: center; gap: 4px; font-size: 11px; padding: 1px 0; }
       .calc_item img { width: 16px; height: 16px; object-fit: contain; flex: none; }
       .calc_item .n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -469,6 +492,12 @@
       .calc_total .calc_item .q { min-width: 34px; text-align: right; }
       .calc_total { padding: 6px 8px; border-top: 1px solid rgba(255,255,255,.25); max-height: 45vh; overflow-y: auto; }
       .calc_total .sub { color: #aaa; font-size: 10px; letter-spacing: .06em; margin: 4px 0 2px; }
+      .chain_sale { padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,.12); background: rgba(76,208,125,.06); }
+      .chain_sale .sub { color: #aaa; font-size: 10px; letter-spacing: .06em; margin: 0 0 2px; }
+      .chain_sale .sub.summary { margin-top: 6px; padding-top: 4px; border-top: 1px solid rgba(255,255,255,.2); }
+      .chain_sale .sum { margin-top: 2px; }
+      .chain_sale .sum { display: flex; justify-content: space-between; font-weight: 700; margin-top: 4px; font-size: 12px; }
+      .chain_sale .sum .up { color: #4cd07d; } .chain_sale .sum .down { color: #e06767; }
       .calc_total .sum { display: flex; justify-content: space-between; font-weight: 700; margin-top: 4px; font-size: 12px; }
       .calc .empty_small { font-size: 11px; color: #ccc; padding: 6px 8px; }
 
@@ -533,17 +562,25 @@
       <div class="dialog" hidden></div>
     </div>
     <div class="calc closed">
-      <button class="calc_toggle" data-i18n_title="calc_title">CALC</button>
+      <button class="calc_toggle calc_view_toggle" data-i18n_title="calc_title">CALC</button>
+      <button class="calc_toggle chain_toggle" data-i18n="chain_short" data-i18n_title="chain_title">CHAIN</button>
       <div class="calc_head">
         <span class="calc_title">CALC</span>
         <label class="calc_hours"><span data-i18n="hours">Hours</span> <input type="number" min="0" step="1" class="calc_hours_input"></label>
       </div>
-      <div class="calc_actions">
+      <div class="calc_actions calc_view">
         <button class="calc_btn calc_add" data-i18n="add_building">+ Building</button>
         <button class="calc_btn calc_mine" data-i18n="load_mine">Load my buildings</button>
       </div>
-      <div class="calc_rows"></div>
-      <div class="calc_total"></div>
+      <div class="calc_rows calc_view"></div>
+      <div class="calc_total calc_view"></div>
+      <div class="chain_view">
+        <div class="chain_prices"></div>
+        <div class="calc_actions">
+          <button class="calc_btn chain_add" data-i18n="add_building">+ Building</button>
+        </div>
+        <div class="calc_rows chain_rows"></div>
+      </div>
     </div>`;
 
   const $panel = root.querySelector('.panel');
@@ -1536,23 +1573,71 @@
   const $calc_rows = root.querySelector('.calc_rows');
   const $calc_total = root.querySelector('.calc_total');
   const $calc_mine = root.querySelector('.calc_mine');
+  const $calc_title = root.querySelector('.calc_title');
+  const $calc_view_toggle = root.querySelector('.calc_view_toggle');
+  const $chain_toggle = root.querySelector('.chain_toggle');
+  const $chain_rows = root.querySelector('.chain_rows');
+  const $chain_prices = root.querySelector('.chain_prices');
+
+  // Quality a store row sells at: the one typed on the row (1 to 12), or the general quality (empty or 0).
+  const calc_row_quality = (row) => {
+    const q = parseInt(row.quality, 10);
+    return q > 0 ? Math.min(q, MAX_QUALITY) : (state.bonus.quality || 0);
+  };
 
   // Store rows produce nothing: they sell the chosen product, so the units sold count as a need.
   function calc_row_result(row) {
     const hours = Math.max(0, Number(state.calc.hours) || 0);
     const level = Math.max(1, row.level || 1);
-    if (calc_store_of(row.type)) {
+    const building = calc_type_of(row.type);
+    const wages = (building && building.wage || 0) * level * hours;
+    const admin = wages * (state.bonus.admin || 0) / 100; // administration overhead
+    const labor = wages + admin;
+    const store = calc_store_of(row.type);
+    if (store) {
       if (row.kind == null) return null;
-      const sales = store_sales_level_1(row.kind);
-      if (!sales) return { is_store: true, no_data: true, produced: 0, uh: 0, inputs: [] };
+      const sales = store_sales_level_1(row.kind, calc_row_quality(row));
+      if (!sales) return { is_store: true, no_data: true, produced: 0, uh: 0, inputs: [], labor };
       const sold = sales.uh * level * hours;
-      return { is_store: true, produced: 0, sold, uh: sales.uh * level, inputs: [{ kind: row.kind, amount: sold }] };
+      const revenue = sold * sales.price;
+      return { is_store: true, produced: 0, sold, uh: sales.uh * level, price: sales.price, revenue, wages, admin, labor,
+               net: revenue - labor, inputs: [{ kind: row.kind, amount: sold }] };
     }
     const uh = row.kind != null ? production_units_per_hour(row.kind, true) : null;
     if (!uh) return null;
     const produced = uh * level * hours;
     const inputs = Object.entries(SIMCO_RECIPES[row.kind].inputs).map(([k, q]) => ({ kind: Number(k), amount: q * produced }));
-    return { produced, uh: uh * level, inputs };
+    return { produced, uh: uh * level, inputs, wages, admin, labor };
+  }
+
+  // Store row: sales, wages, admin, the items needed to make the units sold (recipe inputs × units sold, at their
+  // price: Exchange by default, or the one typed in CHAIN) and what is left after each step.
+  function store_breakdown(base, row, r) {
+    const money = (v) => (v < 0 ? '−$' : '$') + fmt(Math.round(Math.abs(v)));
+    const line = (label, value, css = '', bold = false) =>
+      `<div class="calc_line ${bold ? 'bold' : ''}"><span>${label}</span><span class="${css}">${money(value)}</span></div>`;
+    const recipe_inputs = Object.entries((SIMCO_RECIPES[row.kind] || {}).inputs || {});
+    let inputs_cost = 0, missing_price = false;
+    const input_lines = recipe_inputs.map(([k, q]) => {
+      const kind = Number(k);
+      const amount = q * r.sold;
+      const price = chain_price_of(kind);
+      if (price != null) inputs_cost += amount * price; else missing_price = true;
+      const i = image_of(kind);
+      return `<div class="calc_line">${i ? `<img src="${base + i}">` : ''}<span class="n">${name_of(kind)} · ${round2(amount)} × ` +
+        `${price != null ? '$' + round2(price) : 'no_data'}</span><span class="down">${price != null ? money(-amount * price) : ''}</span></div>`;
+    }).join('');
+    let html = line(`${translate('calc_store_sales_total')} ($${round2(r.price)}/u)`, r.revenue, 'up', true) +
+      line(translate('calc_total_wages'), -r.wages, 'down') +
+      line(translate('calc_total_admin'), -r.admin, 'down') +
+      line(translate('calc_store_net'), r.net, r.net >= 0 ? 'up' : 'down', true) +
+      `<div class="calc_res">${translate('calc_input_prices')}:</div>` +
+      (input_lines || `<div class="calc_line">${translate('no_inputs')}</div>`);
+    if (!missing_price) {
+      const left = r.net - inputs_cost;
+      html += line(translate('calc_store_net_inputs'), left, left >= 0 ? 'up' : 'down', true);
+    }
+    return html;
   }
 
   function item_html(base, kind, amount, css_class = '') {
@@ -1561,55 +1646,78 @@
       `<span class="q ${css_class}">${round2(amount)}</span></div>`;
   }
 
+  // One building row (CALC and CHAIN share it): building, level, product to make/sell and its result.
+  function calc_row_el(row, rows, base) {
+    const factory = factory_of(row.type);
+    const store = calc_store_of(row.type);
+    const d = document.createElement('div');
+    d.className = 'calc_row';
+    const option = (x) => `<option value="${x.id}" ${String(x.id) === String(row.type) ? 'selected' : ''}>${x.icon} ${x.name}</option>`;
+    const options = `<optgroup label="${translate('calc_group_factories')}">${SIMCO_FACTORIES.map(option).join('')}</optgroup>` +
+      `<optgroup label="${translate('calc_group_stores')}">${SIMCO_STORES.filter(x => x.id !== 'r').map(option).join('')}</optgroup>`;
+    const kinds = factory ? factory.kinds.filter(k => SIMCO_RECIPES[k] && SIMCO_RECIPES[k].base_units_per_hour)
+                : store ? store.kinds : [];
+    const prods = kinds.map(k => {
+      const i = image_of(k);
+      return `<button class="calc_prod ${k === row.kind ? 'sel' : ''}" data-kind="${k}" title="${name_of(k)}">${i ? `<img src="${base + i}">` : `<span class="no_img">${k}</span>`}</button>`;
+    }).join('');
+    const r = calc_row_result(row);
+    let res = `<div class="calc_res">${translate(store ? 'calc_pick_store' : 'calc_pick')}</div>`;
+    if (r && r.is_store) {
+      res = r.no_data ? `<div class="calc_res">${name_of(row.kind)}: ${translate('calc_no_sales_data')}</div>`
+        : `<div class="calc_res">${name_of(row.kind)}: ${translate('calc_sells')} <b>${round2(r.sold)}</b> (${round2(r.uh)} u/h)</div>` +
+          store_breakdown(base, row, r);
+    } else if (r) {
+      res = `<div class="calc_res">${name_of(row.kind)}: <b>${round2(r.produced)}</b> (${round2(r.uh)} u/h)</div>`;
+      res += r.inputs.length ? `<div class="calc_res">${translate('calc_needs')}:</div>` + r.inputs.map(x => item_html(base, x.kind, x.amount)).join('')
+                             : `<div class="calc_res">${translate('no_inputs')}</div>`;
+      const money = (v) => '−$' + fmt(Math.round(v));
+      res += `<div class="calc_line"><span>${translate('calc_total_wages')}</span><span class="down">${money(r.wages)}</span></div>` +
+        `<div class="calc_line"><span>${translate('calc_total_admin')}</span><span class="down">${money(r.admin)}</span></div>`;
+    }
+    d.innerHTML = `<div class="head"><select class="type">${options}</select>` +
+      (store ? `<span class="row_star">★</span><input type="number" min="0" max="${MAX_QUALITY}" step="1" class="quality ${row.quality > 0 ? 'edited' : ''}" ` +
+        `value="${calc_row_quality(row)}" title="${translate('row_quality_title')}">` : '') +
+      `<span>Lv</span><input type="number" min="1" step="1" class="level" value="${row.level || 1}">` +
+      `<button class="remove" title="${translate('remove')}">✕</button></div>` +
+      `<div class="calc_prods">${prods}</div>${res}`;
+    d.querySelector('.type').onchange = (e) => { row.type = e.target.value; row.kind = null; save_state(); render_calc(); };
+    const level_input = d.querySelector('.level');
+    level_input.addEventListener('keydown', e => e.stopPropagation());
+    level_input.addEventListener('change', () => { row.level = Math.max(1, parseInt(level_input.value, 10) || 1); save_state(); level_input.blur(); render_calc(); });
+    const quality_input = d.querySelector('.quality');
+    if (quality_input) {
+      quality_input.addEventListener('keydown', e => e.stopPropagation());
+      quality_input.addEventListener('change', () => {
+        const q = Math.min(Math.max(parseInt(quality_input.value, 10) || 0, 0), MAX_QUALITY);
+        // 0, empty or the general quality: follow SETTINGS.
+        if (q > 0 && q !== (state.bonus.quality || 0)) row.quality = q; else delete row.quality;
+        save_state(); quality_input.blur(); render_calc();
+      });
+    }
+    d.querySelector('.remove').onclick = () => { rows.splice(rows.indexOf(row), 1); save_state(); render_calc(); };
+    // Clicking the selected product again unselects it (the row then produces/sells nothing).
+    d.querySelectorAll('.calc_prod').forEach(b => { b.onclick = () => { const k = Number(b.dataset.kind); row.kind = row.kind === k ? null : k; save_state(); render_calc(); }; });
+    return d;
+  }
+
   function render_calc() {
     $calc.classList.toggle('closed', !state.calc.open);
+    $calc.classList.toggle('view_chain', state.calc.view === 'chain');
+    $calc_view_toggle.classList.toggle('on', state.calc.view !== 'chain');
+    $chain_toggle.classList.toggle('on', state.calc.view === 'chain');
     if (!state.calc.open) return;
     // Do not redraw while typing (focus would be lost)
     if (root.activeElement && $calc.contains(root.activeElement) && root.activeElement.tagName === 'INPUT') return;
+    $calc_title.textContent = state.calc.view === 'chain' ? translate('chain_short') : 'CALC';
     $calc_hours.value = state.calc.hours;
+    if (state.calc.view === 'chain') { render_chain(); return; }
     $calc_mine.disabled = !my_buildings.some(b => calc_type_of(b.kind));
     const base = image_base();
 
     $calc_rows.innerHTML = '';
     if (!state.calc.rows.length) $calc_rows.innerHTML = `<div class="empty_small">${translate('calc_empty')}</div>`;
-    state.calc.rows.forEach((row, idx) => {
-      const factory = factory_of(row.type);
-      const store = calc_store_of(row.type);
-      const d = document.createElement('div');
-      d.className = 'calc_row';
-      const option = (x) => `<option value="${x.id}" ${String(x.id) === String(row.type) ? 'selected' : ''}>${x.icon} ${x.name}</option>`;
-      const options = `<optgroup label="${translate('calc_group_factories')}">${SIMCO_FACTORIES.map(option).join('')}</optgroup>` +
-        `<optgroup label="${translate('calc_group_stores')}">${SIMCO_STORES.filter(x => x.id !== 'r').map(option).join('')}</optgroup>`;
-      const kinds = factory ? factory.kinds.filter(k => SIMCO_RECIPES[k] && SIMCO_RECIPES[k].base_units_per_hour)
-                  : store ? store.kinds : [];
-      const prods = kinds.map(k => {
-        const i = image_of(k);
-        return `<button class="calc_prod ${k === row.kind ? 'sel' : ''}" data-kind="${k}" title="${name_of(k)}">${i ? `<img src="${base + i}">` : `<span class="no_img">${k}</span>`}</button>`;
-      }).join('');
-      const r = calc_row_result(row);
-      let res = `<div class="calc_res">${translate(store ? 'calc_pick_store' : 'calc_pick')}</div>`;
-      if (r && r.is_store) {
-        res = r.no_data ? `<div class="calc_res">${name_of(row.kind)}: ${translate('calc_no_sales_data')}</div>`
-          : `<div class="calc_res">${name_of(row.kind)}: ${translate('calc_sells')} <b>${round2(r.sold)}</b> (${round2(r.uh)} u/h)</div>` +
-            `<div class="calc_res">${translate('calc_store_produces_nothing')}</div>`;
-      } else if (r) {
-        res = `<div class="calc_res">${name_of(row.kind)}: <b>${round2(r.produced)}</b> (${round2(r.uh)} u/h)</div>`;
-        res += r.inputs.length ? `<div class="calc_res">${translate('calc_needs')}:</div>` + r.inputs.map(x => item_html(base, x.kind, x.amount)).join('')
-                               : `<div class="calc_res">${translate('no_inputs')}</div>`;
-      }
-      d.innerHTML = `<div class="head"><select class="type">${options}</select>` +
-        `<span>Lv</span><input type="number" min="1" step="1" class="level" value="${row.level || 1}">` +
-        `<button class="remove" title="${translate('remove')}">✕</button></div>` +
-        `<div class="calc_prods">${prods}</div>${res}`;
-      d.querySelector('.type').onchange = (e) => { row.type = e.target.value; row.kind = null; save_state(); render_calc(); };
-      const level_input = d.querySelector('.level');
-      level_input.addEventListener('keydown', e => e.stopPropagation());
-      level_input.addEventListener('change', () => { row.level = Math.max(1, parseInt(level_input.value, 10) || 1); save_state(); level_input.blur(); render_calc(); });
-      d.querySelector('.remove').onclick = () => { state.calc.rows.splice(idx, 1); save_state(); render_calc(); };
-      // Clicking the selected product again unselects it (the row then produces/sells nothing).
-      d.querySelectorAll('.calc_prod').forEach(b => { b.onclick = () => { const k = Number(b.dataset.kind); row.kind = row.kind === k ? null : k; save_state(); render_calc(); }; });
-      $calc_rows.appendChild(d);
-    });
+    for (const row of state.calc.rows) $calc_rows.appendChild(calc_row_el(row, state.calc.rows, base));
 
     // Totals
     const produced = new Map(), needed = new Map();
@@ -1698,7 +1806,166 @@
     return box;
   }
 
-  root.querySelector('.calc_toggle').onclick = () => { state.calc.open = !state.calc.open; save_state(); render_calc(); update_activity(); };
+  // CHAIN: its own building rows, in order. What a building produces goes to the next ones: their inputs are taken
+  // from it first and only the rest is bought. Above the rows: what has to be bought, with its price (Exchange price
+  // by default, editable; an empty box goes back to it). After the last row: what is left over and its sale.
+  const chain_price_of = (kind) => {
+    const p = Number(state.chain.prices[kind]);
+    return p > 0 ? p : (ticker.get(kind)?.price ?? null);
+  };
+
+  // Price box of CHAIN (to buy and left over): number box with its arrows, step 0.1 (the keyboard arrows too);
+  // any price with 2 decimals can be typed. Empty or 0 = back to the Exchange price.
+  const parse_price = (text) => {
+    const v = parseFloat(String(text).trim().replace(',', '.'));
+    return Number.isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : 0;
+  };
+  function chain_price_input(kind) {
+    const market = ticker.get(kind)?.price;
+    const market_2 = market != null ? Math.round(market * 100) / 100 : null;
+    const price = chain_price_of(kind);
+    const input = document.createElement('input');
+    input.type = 'number'; input.min = '0'; input.step = '0.1';
+    input.className = 'chain_price' + (Number(state.chain.prices[kind]) > 0 ? ' edited' : '');
+    input.dataset.kind = String(kind);
+    input.value = price != null ? String(Math.round(price * 100) / 100) : '';
+    input.title = translate('chain_price_title', { price: market != null ? '$' + market : 'no_data' });
+    // Keys stay in the box (the game has keyboard shortcuts).
+    for (const type of ['keydown', 'keypress', 'keyup']) input.addEventListener(type, e => e.stopPropagation());
+    input.addEventListener('change', () => {
+      const v = parse_price(input.value);
+      if (v > 0 && v !== market_2) state.chain.prices[kind] = v; else delete state.chain.prices[kind];
+      save_state(); input.blur(); render_calc();
+      // The panel was rebuilt: put the focus back on the same box so the arrows keep working.
+      const again = $calc.querySelector(`.chain_price[data-kind="${kind}"]`);
+      if (again) again.focus();
+    });
+    return input;
+  }
+
+  // Walks the rows in order: each one first takes its inputs from what the earlier ones produced, the rest is
+  // bought; then its own production is added for the next ones. Returns { to_buy, remaining } (kind -> amount).
+  function chain_flow() {
+    const pool = new Map(), to_buy = new Map();
+    for (const row of state.chain.rows) {
+      const r = calc_row_result(row);
+      if (!r) continue;
+      for (const x of r.inputs) {
+        const take = Math.min(pool.get(x.kind) || 0, x.amount);
+        if (take > 0) pool.set(x.kind, pool.get(x.kind) - take);
+        if (x.amount - take > 1e-9) to_buy.set(x.kind, (to_buy.get(x.kind) || 0) + x.amount - take);
+      }
+      if (!r.is_store && r.produced) pool.set(row.kind, (pool.get(row.kind) || 0) + r.produced);
+    }
+    const remaining = new Map([...pool].filter(([, amount]) => amount > 1e-6));
+    return { to_buy, remaining };
+  }
+
+  // After the last row: what is left over is sold on the Exchange, also when the last building is a store
+  // (whatever the store does not sell). Sell price = Exchange price by default, editable:
+  // earned = amount × (price × (1 − fee) − transport).
+  // Then the summary: Exchange sales + store (retail) sales = sales total, minus the inputs bought.
+  function render_chain_remaining(base, remaining, inputs_cost, missing_price) {
+    if (!state.chain.rows.length) return;
+    let retail_sales = 0, has_retail = false, no_retail_data = false, labor = 0, any_row = false;
+    for (const row of state.chain.rows) {
+      const r = calc_row_result(row);
+      if (!r) continue;
+      any_row = true;
+      labor += r.labor;                                  // wages + admin of every building
+      if (!r.is_store) continue;
+      if (r.no_data) { no_retail_data = true; continue; }
+      has_retail = true;
+      retail_sales += r.revenue;
+    }
+    if (!any_row) return;
+    const box = document.createElement('div');
+    box.className = 'chain_sale';
+    let exchange_sales = 0, no_price = false;
+    if (remaining.size) {
+      box.insertAdjacentHTML('beforeend', `<div class="sub">${translate('chain_sale')}</div>` +
+        `<div class="calc_item calc_cols"><span class="img_slot"></span><span class="n">${translate('chain_col_item')}</span>` +
+        `<span class="q">${translate('chain_col_amount')}</span>` +
+        `<span class="q" style="width:72px">${translate('chain_col_sell_price')}</span>` +
+        `<span class="c">${translate('chain_col_earned')}</span></div>`);
+      for (const [kind, amount] of remaining) {
+        const price = chain_price_of(kind);
+        const transport_u = transport_cost(kind);
+        const value = price != null ? amount * (price * (1 - fee_rate()) - transport_u) : null;
+        if (value != null) exchange_sales += value; else no_price = true;
+        const i = image_of(kind);
+        const d = document.createElement('div');
+        d.className = 'calc_item';
+        d.title = translate('chain_sale_title', { fee: round2(fee_rate() * 100), transport: round2(transport_u) });
+        d.innerHTML = `${i ? `<img src="${base + i}">` : '<span class="img_slot"></span>'}<span class="n">${name_of(kind)}</span>` +
+          `<span class="q ok">${round2(amount)}</span>`;
+        d.appendChild(chain_price_input(kind));
+        d.insertAdjacentHTML('beforeend', `<span class="c">${value != null ? '$' + fmt(Math.round(value)) : ''}</span>`);
+        box.appendChild(d);
+      }
+    }
+    const star = (flag) => flag ? ' *' : '';
+    const line = (key, value, css = '', flag = false) =>
+      `<div class="sum"><span>${translate(key)}</span><span class="${css}">$${fmt(Math.round(value))}${star(flag)}</span></div>`;
+    const sales_total = exchange_sales + retail_sales;
+    const result = sales_total - inputs_cost - labor;
+    box.insertAdjacentHTML('beforeend', `<div class="sub summary">${translate('chain_summary')}</div>` +
+      (remaining.size ? line('chain_exchange_sales', exchange_sales, '', no_price) : '') +
+      (has_retail || no_retail_data ? line('chain_retail_sales', retail_sales, '', no_retail_data) : '') +
+      line('chain_sales_total', sales_total, 'up', no_price || no_retail_data) +
+      line('chain_total_cost', -inputs_cost, 'down', missing_price) +
+      line('chain_labor', -labor, 'down') +
+      line('chain_result', result, result >= 0 ? 'up' : 'down', missing_price || no_price || no_retail_data));
+    $chain_rows.appendChild(box);  // right after the last building row
+  }
+
+  function render_chain() {
+    const base = image_base();
+    $chain_rows.innerHTML = '';
+    if (!state.chain.rows.length) $chain_rows.innerHTML = `<div class="empty_small">${translate('chain_empty')}</div>`;
+    for (const row of state.chain.rows) $chain_rows.appendChild(calc_row_el(row, state.chain.rows, base));
+
+    const { to_buy, remaining } = chain_flow();
+    $chain_prices.innerHTML = '';
+    let total = 0, missing_price = false;
+    if (!to_buy.size) {
+      $chain_prices.innerHTML = `<div class="empty_small" style="padding:0">${translate('chain_prices_empty')}</div>`;
+    } else {
+      $chain_prices.insertAdjacentHTML('beforeend', `<div class="sub">${translate('chain_prices')}</div>` +
+        `<div class="calc_item calc_cols"><span class="img_slot"></span><span class="n">${translate('calc_col_name')}</span>` +
+        `<span class="q" title="${translate('chain_col_buy_title')}">${translate('calc_col_buy')}</span>` +
+        `<span class="q" style="width:72px">${translate('chain_col_price')}</span>` +
+        `<span class="c">${translate('calc_col_cost')}</span></div>`);
+      for (const [k, amount] of to_buy) {
+        const price = chain_price_of(k);
+        if (price != null) total += amount * price; else missing_price = true;
+        const i = image_of(k);
+        const d = document.createElement('div');
+        d.className = 'calc_item';
+        d.innerHTML = `${i ? `<img src="${base + i}">` : '<span class="img_slot"></span>'}<span class="n">${name_of(k)}</span>` +
+          `<span class="q">${round2(amount)}</span>`;
+        d.appendChild(chain_price_input(k));
+        d.insertAdjacentHTML('beforeend', `<span class="c">${price != null ? '$' + fmt(Math.round(amount * price)) : ''}</span>`);
+        $chain_prices.appendChild(d);
+      }
+      $chain_prices.insertAdjacentHTML('beforeend',
+        `<div class="sum"><span>${translate('chain_total_cost')}</span><span>$${fmt(Math.round(total))}${missing_price ? ' *' : ''}</span></div>`);
+    }
+    render_chain_remaining(base, remaining, total, missing_price);
+  }
+
+  // Each vertical button opens its view; clicking the one already open closes the panel.
+  function toggle_view(view) {
+    state.calc.open = !(state.calc.open && state.calc.view === view);
+    state.calc.view = view;
+    save_state(); render_calc(); update_activity();
+  }
+  $calc_view_toggle.onclick = () => toggle_view('calc');
+  $chain_toggle.onclick = () => toggle_view('chain');
+  root.querySelector('.chain_add').onclick = () => {
+    state.chain.rows.push({ type: SIMCO_FACTORIES[0].id, level: 1, kind: null });
+    save_state(); render_calc();
+  };
   $calc_hours.addEventListener('keydown', e => e.stopPropagation());
   $calc_hours.addEventListener('change', () => {
     state.calc.hours = Math.max(0, Number($calc_hours.value) || 0);
@@ -2161,7 +2428,8 @@
 
   // Sales calculator of the game at building level 1: units sold/h and revenue less wages per unit
   // at the suggested retail price (average price rounded as on the sell screen).
-  function store_sales_level_1(kind) {
+  // quality: the one to sell at (missing = general quality from SETTINGS).
+  function store_sales_level_1(kind, quality = state.bonus.quality || 0) {
     const store = store_of(kind);
     if (!store || store.id === 'r') return null;
     const models = SIMCO_RETAIL_MODEL[String(state.economy)];
@@ -2172,7 +2440,7 @@
     const recipe = SIMCO_RECIPES[kind];
     const weather = recipe && recipe.season === 'z' && state.server ? state.server : null;
     const price = Math.round(r.average_price * 10) / 10;
-    const uh = store_units_per_hour(store.retail_as || store.id, model, state.bonus.quality || 0, r.saturation, price, state.bonus.sales_speed, 1, weather);
+    const uh = store_units_per_hour(store.retail_as || store.id, model, quality, r.saturation, price, state.bonus.sales_speed, 1, weather);
     if (!(uh > 0)) return null;
     return { price, uh, rlw: price - store.wage * admin_mult() / uh };
   }
@@ -2315,6 +2583,7 @@
       if (saved.sections && typeof saved.sections === 'object') Object.assign(state.sections, saved.sections);
       if (saved.calc && typeof saved.calc === 'object') {
         if (typeof saved.calc.open === 'boolean') state.calc.open = saved.calc.open;
+        if (saved.calc.view === 'calc' || saved.calc.view === 'chain') state.calc.view = saved.calc.view;
         if (Number.isFinite(saved.calc.hours)) state.calc.hours = saved.calc.hours;
       }
       if (saved.realms && typeof saved.realms === 'object') {
