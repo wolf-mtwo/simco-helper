@@ -1,98 +1,98 @@
 # SimCo Helper
 
-Extensión de Chrome (Manifest V3) para **Sim Companies**. Agrega un panel a la derecha del juego que calcula cuánto deja cada producto **por hora y por día**, tanto para venderlo en tus tiendas como para fabricarlo y venderlo en el Exchange, y un panel a la izquierda para planificar la producción.
+Chrome extension (Manifest V3) for **Sim Companies**. It adds a panel on the right side of the game that works out how much each product earns **per hour and per day**, both when you sell it in your stores and when you make it and sell it on the Exchange. A second panel on the left helps you plan production.
 
-- Reinos: **Magnates** (`realm = 0`) y **Emprendedores** (`realm = 1`). El reino se detecta solo por la URL de los pedidos del juego (`/market-ticker/{realm}/`, `/weather/{realm}/`, `/market/{realm}/{kind}/`, `/production-modifiers/{realm}/`, `/api/v4/{realm}/resources-retail-info/`) y se muestra junto al nombre del panel. Cada reino tiene sus propios datos; las respuestas sin reino en la URL (almacén, compañía…) esperan hasta saber el reino (máx. 5 s, después usan el último guardado).
-- Estado al 16/11/2026: funcionando en Chrome. Los números se validaron contra el Sales calculator y el Production calculator del juego (diferencias de 0–2%).
-- La extensión **solo lee**: no compra, no vende, no hace pedidos al servidor y no toca nada de tu compañía. Usa únicamente las respuestas que el juego ya pidió.
+- Realms: **Magnates** (`realm = 0`) and **Entrepreneurs** (`realm = 1`). The realm is detected from the URLs of the game's own requests (`/market-ticker/{realm}/`, `/weather/{realm}/`, `/market/{realm}/{kind}/`, `/production-modifiers/{realm}/`, `/api/v4/{realm}/resources-retail-info/`) and is shown next to the panel's name. Each realm keeps its own data. Responses without a realm in the URL (warehouse, company…) wait until the realm is known (up to 5 s, then the last saved one is used).
+- Status as of 2026-11-16: working in Chrome. The numbers were checked against the game's Sales calculator and Production calculator (0–2% difference).
+- The extension **only reads**: it does not buy, sell or send requests to the server, and it never touches your company. It only uses the responses the game has already asked for.
 
-> Las capturas de abajo usan datos de ejemplo e íconos de relleno.
-
----
-
-## Funciones principales
-
-### Tienda: ganancia por producto vendido en tus tiendas
-
-<img src="docs/screenshots/tienda.png" alt="Tab Tienda" width="250" align="right">
-
-- Un producto por fila, ordenado por **$/h** de mayor a menor, con **$/día**, unidades vendidas por hora, precio de compra en el Exchange (▲/▼) y el precio de venta sugerido por el juego.
-- Los **íconos de edificios** de arriba filtran qué tiendas se muestran; **All** prende o apaga todas.
-- En cada fila podés escribir tu **precio de compra** y la **calidad (★)**; **Limpiar** los borra.
-- La tira de abajo marca qué insumos fabricás vos (**Producido**): el cálculo usa tu costo en vez del precio del Exchange.
-- Al pasar el mouse se ve el desglose: ventas − producto − sueldos − admin.
-
-<br clear="right">
-
-### Producción: ganancia por fabricar y vender en el Exchange
-
-<img src="docs/screenshots/produccion.png" alt="Tab Producción" width="250" align="right">
-
-- Cada producto que pueden fabricar tus fábricas, con unidades por hora, precio del Exchange y costo por unidad.
-- Dos ganancias: **amarillo** = precio − insumos − sueldos − admin; **celeste** = además resta la comisión del Exchange y el transporte.
-- El selector **⇅** ordena por una u otra.
-- Tiene en cuenta los bonus de producción del servidor por producto (por ejemplo, Cows +25%).
-
-<br clear="right">
-
-### Ajustes y almacén
-
-<img src="docs/screenshots/ajustes_almacen.png" alt="Ajustes y almacén" width="250" align="right">
-
-- **AJUSTES**: nivel de tienda y fábrica, calidad, administración, velocidad de producción y de venta, transporte y comisión del Exchange. Se guardan por reino. El clima del servidor se lee solo.
-- **ⓘ**: dónde verificar cada valor en el juego y el estado de los datos.
-- **ALMACÉN**: lo que tenés en el almacén con el precio del Exchange y, entre paréntesis, el precio menos la comisión.
-- **IA**: arma un prompt con tu situación (caja, edificios, stock y productos) y lo copia al portapapeles para pegarlo en ChatGPT, Claude, Gemini…
-- **ES / EN** cambia el idioma; **ON / OFF** apaga la extensión por completo.
-
-<br clear="right">
-
-### CALC: calculadora de producción
-
-<img src="docs/screenshots/calc.png" alt="Panel CALC" width="250" align="right">
-
-- Pestaña **CALC** en el borde izquierdo.
-- **+ Edificio** agrega una fábrica o tienda con su nivel y el producto a fabricar o vender; **Cargar mis edificios** usa los tuyos.
-- Cada fila muestra lo producido en las horas elegidas, los insumos que necesita y, en las tiendas, ventas, sueldos, admin, insumos y costo de producción.
-- El **total** cruza lo que necesitás con lo que producen tus otros edificios y lo que hay en el almacén, y dice cuánto hay que comprar y cuánto cuesta.
-
-<br clear="right">
-
-### CADENA: cadena de producción con precios editables
-
-<img src="docs/screenshots/cadena.png" alt="Panel CADENA" width="250" align="right">
-
-- Pestaña **CADENA**, al lado de CALC.
-- Arriba, los insumos a comprar con su **precio editable** (por defecto el del Exchange) y el costo total.
-- Lo que sobra se vende en el Exchange (precio editable) y el **resumen** junta ventas en el Exchange, ventas en tienda, costo de insumos, sueldos y admin en un resultado final.
-
-<br clear="right">
+> The screenshots below use sample data and placeholder icons.
 
 ---
 
-## Instalación
+## Main features
 
-1. Abrí `chrome://extensions`.
-2. Activá el **Modo desarrollador**.
-3. Tocá **Cargar descomprimida** y elegí la carpeta `simco-ext`.
+### Store: profit per product sold in your stores
 
-Cada vez que cambia el código: tocá ↻ en la tarjeta de SimCo Helper y recargá el juego con **F5**.
+<img src="docs/screenshots/store.png" alt="Store tab" width="250" align="right">
 
-## Cómo llegan los datos
+- One product per row, sorted by **$/h** from highest to lowest, with **$/day**, units sold per hour, the Exchange buy price (▲/▼) and the selling price suggested by the game.
+- The **building icons** at the top filter which stores are shown; **All** turns them all on or off.
+- On each row you can type your own **buy price** and **quality (★)**; **Clear** resets them.
+- The strip at the bottom marks which inputs you make yourself (**Produced**): the calculation then uses your own cost instead of the Exchange price.
+- Hovering a row shows the breakdown: sales − product − wages − admin.
 
-La extensión no pide nada: `hook.js` copia las respuestas que el juego ya recibió. Si falta un dato, abrí la página del juego que lo carga:
+<br clear="right">
 
-| Dato | Dónde abrirlo en el juego |
+### Production: profit from making and selling on the Exchange
+
+<img src="docs/screenshots/production.png" alt="Production tab" width="250" align="right">
+
+- Every product your factories can make, with units per hour, Exchange price and cost per unit.
+- Two profits: **yellow** = price − inputs − wages − admin; **light blue** = also subtracts the Exchange fee and transport.
+- The **⇅** selector sorts by either one.
+- Takes the server's per-product production bonuses into account (for example Cows +25%).
+
+<br clear="right">
+
+### Settings and warehouse
+
+<img src="docs/screenshots/settings_warehouse.png" alt="Settings and warehouse" width="250" align="right">
+
+- **SETTINGS**: store and factory level, quality, administration overhead, production and sales speed, transport and Exchange fee. Saved per realm. The server weather is read automatically.
+- **ⓘ**: where to check each value in the game, and the status of the data.
+- **WAREHOUSE**: what is in your warehouse, with its Exchange price and, in brackets, the price minus the fee.
+- **AI**: builds a prompt with your situation (cash, buildings, stock and products) and copies it to the clipboard, ready to paste into ChatGPT, Claude, Gemini…
+- **ES / EN** switches the language; **ON / OFF** turns the extension off completely.
+
+<br clear="right">
+
+### CALC: production calculator
+
+<img src="docs/screenshots/calc.png" alt="CALC panel" width="250" align="right">
+
+- **CALC** tab on the left edge.
+- **+ Building** adds a factory or store with its level and the product to make or sell; **Load my buildings** uses your own.
+- Each row shows what is produced in the chosen hours, the inputs it needs and, for stores, sales, wages, admin, inputs and production cost.
+- The **total** matches what you need against what your other buildings produce and what is in your warehouse, and tells you how much to buy and what it costs.
+
+<br clear="right">
+
+### CHAIN: production chain with editable prices
+
+<img src="docs/screenshots/chain.png" alt="CHAIN panel" width="250" align="right">
+
+- **CHAIN** tab, next to CALC.
+- At the top, the inputs to buy with an **editable price** (the Exchange price by default) and the total cost.
+- Whatever is left over is sold on the Exchange (editable price), and the **summary** adds up Exchange sales, store sales, inputs cost, wages and admin into a final result.
+
+<br clear="right">
+
+---
+
+## Installation
+
+1. Open `chrome://extensions`.
+2. Turn on **Developer mode**.
+3. Click **Load unpacked** and pick the `simco-ext` folder.
+
+Whenever the code changes: click ↻ on the SimCo Helper card and reload the game with **F5**.
+
+## How the data arrives
+
+The extension never asks for anything: `hook.js` copies the responses the game has already received. If something is missing, open the game page that loads it:
+
+| Data | Where to open it in the game |
 |---|---|
-| Precios del Exchange | **EXCHANGE** (o el botón **Cargar datos** del panel) |
-| Info de venta (retail) | Una de tus tiendas o el Sales calculator |
-| Almacén | **WAREHOUSE** |
-| Edificios, caja | Tu compañía / el mapa |
+| Exchange prices | **EXCHANGE** (or the panel's **Load data** button) |
+| Retail info | One of your stores, or the Sales calculator |
+| Warehouse | **WAREHOUSE** |
+| Buildings, cash | Your company / the map |
 
-## Documentación
+## Documentation
 
-Detalle completo del panel, los datos que se leen, el modelo de cálculo y las fórmulas en [simco-ext/DOCUMENTACION.md](simco-ext/DOCUMENTACION.md).
+Full details on the panel, the data it reads, the calculation model and the formulas are in [simco-ext/DOCUMENTACION.md](simco-ext/DOCUMENTACION.md) (Spanish).
 
-## Licencia
+## License
 
 [Apache License 2.0](LICENSE).
