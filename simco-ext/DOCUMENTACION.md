@@ -90,6 +90,7 @@ Exchange: 29 ▲ · Costo: 21,47
 - **Amarillo** = (precio − insumos − worker − admin) × u/h. **No** resta fee ni transporte.
 - **Celeste** = ganancia neta: también resta fee y transporte.
 - **$/día** = amarillo × 24.
+- **Calidades** (solo Producción): una línea con casillas de calidad y precio de venta para probar y, debajo, las **3 mejores calidades** para fabricar (por `$/h` menos salarios y administración, a precios del Exchange; clic en una la pone en las casillas). Para verlas hay que abrir la página del Exchange del producto. Cada línea tiene precio de venta, el mejor precio del Exchange de cada insumo (precio, ícono y calidad de esa oferta), `$/h` = (precio − insumos) × u/h, y ese `$/h` menos salarios y administración (sin fee ni transporte). Para hacer ★N se usan insumos ★N−1 (★0 y ★1 usan ★0). ★0 usa el precio del ticker; las demás calidades, la oferta más barata de esa calidad o más, que llega al abrir la página del Exchange de cada producto. Los insumos van siempre a precio del Exchange, también los marcados **Producido**. Si falta el precio de un insumo dice **CARGAR EXCHANGE** (o **SIN OFERTAS** si la página ya se abrió y nadie vende esa calidad), con un enlace a su página. Lo escrito no se guarda (se pierde al recargar) y **Limpiar** lo borra.
 - **Costo** = costo de producir 1 unidad (insumos + worker + admin).
 - **Transp** = transporte total por hora.
 
@@ -119,10 +120,11 @@ Pestaña **CALC** en el borde izquierdo: abre una calculadora de producción (se
 - **Total**: lo producido por producto y, por insumo: **necesito** (insumos − lo que producen tus otros edificios), **+N en verde** todo lo que tenés en el almacén y **−N en rojo** lo que hay que comprar para cubrir lo necesario (necesito − stock, mínimo 0), con su costo al precio del Exchange (`*` = algún insumo sin precio). El stock se carga al abrir el Warehouse en el juego.
 
 ### 3.7 COMPRAS (ventana flotante)
-Pestaña **COMPRAS** en el borde izquierdo: abre una ventana en el centro de la pantalla, que se arrastra desde el título (se recuerda abierta y su posición). Muestra una grilla de íconos cuadrados, uno por producto comprado en el Exchange, con su precio promedio (el nombre aparece al pasar el mouse).
+Pestaña **COMPRAS** en el borde izquierdo: abre una ventana en el centro de la pantalla, que se arrastra desde el título (se recuerda su posición; al recargar la página siempre aparece abierta). Muestra una grilla de íconos cuadrados, uno por producto comprado en el Exchange, con su precio promedio (el nombre aparece al pasar el mouse).
 - Solo se guarda el promedio: `nuevo = (anterior + actual) / 2`. La primera compra guarda su precio. No pondera por cantidad entre compras.
 - Si una compra toma varias ofertas, `actual` es el promedio de esas ofertas ponderado por cantidad.
 - En la página de un producto del Exchange (`/market/resource/{kind}/`), las ofertas con precio **menor o igual** a tu promedio se pintan de verde. Lee las filas que el juego ya dibujó (`aria-label`), sin pedir nada.
+- Al pasar el mouse por un ícono aparece una **✕** que lo quita de la lista y borra su promedio; la próxima compra de ese producto empieza de cero.
 - Un promedio por producto (todas las calidades juntas) y por reino. Solo cuenta lo comprado con la extensión activa.
 
 ---

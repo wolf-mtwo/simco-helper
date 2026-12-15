@@ -67,9 +67,8 @@ window.addEventListener('simco_helper_response', (e) => {
 
 // Before asking hook.js for what it captured, check whether the extension is on.
 chrome.storage.local.get('simco_helper', ({ simco_helper: saved }) => {
-  // Off, or with every panel (helper, CALC and purchases) hidden = inactive.
-  const hidden = saved && saved.open === false && !(saved.calc && saved.calc.open) && !(saved.purchases && saved.purchases.open);
-  if (saved && (saved.enabled === false || hidden)) {
+  // Only OFF counts here: the purchases window always starts open, so some panel is visible.
+  if (saved && saved.enabled === false) {
     window.__simco_helper_on = false;
     window.dispatchEvent(new CustomEvent('simco_helper_power', { detail: 'off' }));
     hide_badge();

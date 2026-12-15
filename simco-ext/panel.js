@@ -60,7 +60,7 @@
     sort: 'hour',          // Production: 'hour' = yellow $/h · 'exchange' = light blue $/h (with fee and transport)
     calc: { open: false, hours: 24, rows: [], view: 'calc' },  // left panel: rows = [{ type, level, kind }]; view = 'calc' | 'chain'
     chain: { rows: [], prices: {} },  // CHAIN view: its own rows and input kind -> price typed (missing = market price)
-    purchases: { open: false, x: null, y: null },  // floating window of average buying prices (x, y = null: center of the screen)
+    purchases: { open: true, x: null, y: null },  // floating window of average buying prices: always starts open, only x, y are saved (null = center of the screen)
     realm: 0,              // current realm (read from the URLs the game requests)
     realms: {},            // realm -> its own settings (see realm_snapshot)
     companies: {}          // company id -> { realm, name, level, max_buildings } (from /players/me/companies/)
@@ -121,8 +121,8 @@
   function save_state() {
     if (!state_loaded) return;
     state.realms[state.realm] = realm_snapshot();
-    const { bonus, server, transport_price, economy, source, quality, quality_pct, personal_price, retail_quality, tab, active, sort, calc, chain, ...shared } = state;
-    chrome.storage.local.set({ simco_helper: { ...shared, calc: { open: calc.open, view: calc.view } } });  // calc.open is read by content.js
+    const { bonus, server, transport_price, economy, source, quality, quality_pct, personal_price, retail_quality, tab, active, sort, calc, chain, purchases: purchases_window, ...shared } = state;
+    chrome.storage.local.set({ simco_helper: { ...shared, calc: { open: calc.open, view: calc.view }, purchases: { x: purchases_window.x, y: purchases_window.y } } });  // calc.open is read by content.js
   }
 
   // ---------- UI (Shadow DOM so the game CSS cannot affect it) ----------
@@ -132,6 +132,8 @@
   root.innerHTML = `
     <style>
       :host { all: initial; }
+      /* Compact look: no padding or margin anywhere. Only text next to text keeps a 3px gap. */
+      button, input, select, textarea { margin: 0; padding: 0; }
       .panel {
         position: fixed; top: 0; right: 20px; width: ${PANEL_WIDTH}px;  /* 20px left free for the page scrollbar */ height: 100vh;
         background: rgba(12, 15, 19, .6); color: #fff; z-index: 2147483646;  /* transparent dark */
@@ -149,19 +151,19 @@
 
       .tabs { display: flex; border-bottom: 1px solid rgba(255,255,255,.15); }
       .tab {
-        flex: 1; padding: 8px 0; background: transparent; color: #ddd;
+        flex: 1; padding: 0; background: transparent; color: #ddd;
         border: 0; border-bottom: 2px solid transparent; text-shadow: inherit; cursor: pointer;
-        font: 600 13px system-ui, sans-serif;
+        font: 600 16px system-ui, sans-serif;
       }
       .tab.active { color: #fff; border-bottom-color: #4cd07d; }
 
-      .top { padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,.15); }
+      .top { padding: 0; border-bottom: 1px solid rgba(255,255,255,.15); }
       .top_title {
-        font-size: 10px; letter-spacing: .08em; color: #ddd; margin-bottom: 4px;
+        font-size: 10px; letter-spacing: .08em; color: #ddd; margin-bottom: 0;
         display: flex; align-items: center; justify-content: space-between;
       }
       .power {
-        font: 700 10px system-ui, sans-serif; padding: 2px 8px; border-radius: 10px;
+        font: 700 10px system-ui, sans-serif; padding: 0; border-radius: 3px;
         border: 1px solid rgba(255,255,255,.35); cursor: pointer; text-shadow: none;
         background: #1f8f4e; color: #fff;
       }
@@ -170,82 +172,83 @@
       .realm_name { color: #7fd7ff; font-weight: 600; letter-spacing: .04em; }
       .drop_row { display: flex; align-items: center; }
       .drop_toggle {
-        background: transparent; border: 0; padding: 2px 0; color: #ddd; cursor: pointer;
+        background: transparent; border: 0; padding: 0; color: #ddd; cursor: pointer;
         font: 600 10px system-ui, sans-serif; letter-spacing: .08em; text-shadow: inherit;
       }
       .drop_toggle .arrow { display: inline-block; width: 10px; }
-      .sec_body { margin: 2px 0 4px; }
+      .sec_body { margin: 0; }
       .sec_body[hidden] { display: none; }
-      .contact_body a { display: block; color: #7fd7ff; font-size: 11px; text-decoration: none; padding: 1px 0; }
+      .contact_body a { display: block; color: #7fd7ff; font-size: 11px; text-decoration: none; padding: 0; }
       .contact_body a:hover { text-decoration: underline; }
       .warehouse_list { max-height: 160px; overflow-y: auto; }
-      .wh_row { display: flex; align-items: center; gap: 5px; font-size: 11px; padding: 1px 0; }
+      .wh_row { display: flex; align-items: center; gap: 3px; font-size: 11px; padding: 0; }
       .wh_row img { width: 16px; height: 16px; object-fit: contain; flex: none; }
       .wh_row .n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .wh_row .p { flex: none; color: #ffd166; font-weight: 700; }
       .wh_row .p small { color: #7fd7ff; font-weight: 400; font-size: 11px; }
       .warehouse_list .empty_small { font-size: 11px; color: #ccc; }
-      .retail_notice { margin: 6px 8px; padding: 5px 6px; font-size: 11px; line-height: 1.3; color: #ffd166;
+      .retail_notice { margin: 0; padding: 0; font-size: 11px; line-height: 1.3; color: #ffd166;
         border: 1px solid rgba(255,209,102,.4); border-radius: 4px; }
-      .ai_label { font-size: 11px; color: #ddd; margin: 4px 0 2px; }
+      .ai_label { font-size: 11px; color: #ddd; margin: 0; }
       .ai_body textarea {
         display: block; width: 100%; box-sizing: border-box; resize: vertical;
-        padding: 3px 4px; background: transparent; color: #fff;
+        padding: 0; background: transparent; color: #fff;
         border: 1px solid rgba(255,255,255,.25); border-radius: 4px; font: 11px system-ui, sans-serif;
       }
       .ai_body textarea:disabled { opacity: 0.5; cursor: not-allowed; }
-      .ai_buttons { display: flex; gap: 4px; margin-top: 4px; }
-      .ai_hint { font-size: 10px; color: #aaa; margin-top: 3px; line-height: 1.3; }
-      .ai_warning { font-size: 11px; color: #ff6b6b; margin-top: 3px; line-height: 1.3; }
+      .ai_buttons { display: flex; gap: 0; margin-top: 0; }
+      .ai_hint { font-size: 10px; color: #aaa; margin-top: 0; line-height: 1.3; }
+      .ai_warning { font-size: 11px; color: #ff6b6b; margin-top: 0; line-height: 1.3; }
       .ai_warning[hidden] { display: none; }
       .ai_btn {
-        flex: 1; padding: 3px 0; background: transparent; color: #fff; cursor: pointer; text-shadow: none;
+        flex: 1; padding: 0; background: transparent; color: #fff; cursor: pointer; text-shadow: none;
         border: 1px solid rgba(255,255,255,.35); border-radius: 4px; font: 600 11px system-ui, sans-serif;
       }
-      .top_title .right { display: inline-flex; gap: 4px; }
+      .top_title .right { display: inline-flex; gap: 0; }
       .lang {
-        font: 700 10px system-ui, sans-serif; padding: 2px 6px; border-radius: 10px;
+        font: 700 10px system-ui, sans-serif; padding: 0; border-radius: 3px;
         border: 1px solid rgba(255,255,255,.35); cursor: pointer; text-shadow: none;
         background: transparent; color: #fff;
       }
       .btn_info {
-        width: 15px; height: 15px; margin-left: 4px; padding: 0; border-radius: 50%;
+        width: 15px; height: 15px; margin-left: 0; padding: 0; border-radius: 50%;
         border: 1px solid rgba(255,255,255,.5); background: transparent; color: #fff;
         font: italic 700 10px/13px Georgia, serif; cursor: pointer; text-shadow: none;
       }
       .dialog dl { margin: 0; }
-      .dialog dt { font-weight: 700; margin-top: 6px; }
-      .dialog dd { margin: 1px 0 0; color: #ccc; font-size: 11px; line-height: 1.35; }
-      .dialog .status { margin-top: 8px; padding: 6px; border-radius: 6px; background: transparent; font-size: 11px; line-height: 1.5; }
+      .dialog dt { font-weight: 700; margin-top: 0; }
+      .dialog dd { margin: 0; color: #ccc; font-size: 11px; line-height: 1.35; }
+      .dialog .status { margin-top: 0; padding: 0; border-radius: 6px; background: transparent; font-size: 11px; line-height: 1.5; }
       .panel.disabled_ui .settings_body label, .panel.disabled_ui .tabs, .panel.disabled_ui .buildings { opacity: .35; pointer-events: none; }
       .all_toggle {
-        display: flex; align-items: center; gap: 3px; margin-left: auto;
+        display: flex; align-items: center; gap: 0; margin-left: auto;
         font-size: 11px; cursor: pointer; user-select: none;
       }
       .all_toggle input { margin: 0; cursor: pointer; }
       .sort {
-        margin-left: auto; padding: 1px 2px; font: 11px system-ui, sans-serif;
+        margin-left: auto; padding: 0; font: 11px system-ui, sans-serif;
         background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.25); border-radius: 4px;
       }
       .sort option { background: #1b1f24; }
-      .sort + .all_toggle { margin-left: 6px; }
-      .quality_pct { display: flex; align-items: center; gap: 1px; margin-left: auto; font-size: 11px; color: #ffd75e; }
+      .sort + .all_toggle { margin-left: 0; }
+      .quality_pct { display: flex; align-items: center; gap: 0; margin-left: auto; font-size: 11px; color: #ffd75e; }
       .quality_pct input {
-        width: 48px; padding: 0 1px; text-align: right; font: 11px system-ui, sans-serif;
+        width: 48px; padding: 0; text-align: right; font: 11px system-ui, sans-serif;
         background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.25); border-radius: 3px;
       }
-      .sort + .quality_pct, .quality_pct + .all_toggle { margin-left: 6px; }
+      .sort + .quality_pct, .quality_pct + .all_toggle { margin-left: 0; }
       /* Store tab: button that puts every row's quality and Buy price back to 0 (general values). */
-      .reset_btn + .all_toggle { margin-left: 6px; }
+      .reset_btn + .all_toggle { margin-left: 0; }
       .reset_btn {
-        margin-left: auto; padding: 1px 4px; background: transparent; color: #fff; cursor: pointer; text-shadow: none;
+        margin-left: auto; padding: 0; background: transparent; color: #fff; cursor: pointer; text-shadow: none;
         border: 1px solid rgba(255,255,255,.3); border-radius: 4px; font: 11px system-ui, sans-serif;
       }
+      .sort + .reset_btn { margin-left: 0; }
       .reset_btn[disabled] { opacity: .35; cursor: default; }
       .cost_table { border-collapse: collapse; font-size: 11px; }
       .cost_table td { padding: 0; height: 16px; line-height: 16px; vertical-align: middle; }
       .cost_table { width: 100%; table-layout: fixed; }
-      .cost_table .label { padding-right: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .cost_table .label { padding-right: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .cost_table .label.name { font-size: 12px; font-weight: 600; }
       .cost_table .label.uh_label { color: #4cd07d; }
       .cost_table td.value { width: 50%; }
@@ -256,38 +259,38 @@
       }
       .cost_table .stars { display: inline-block; color: #ffd75e; min-width: 22px; text-align: center; }
       .top select {
-        width: 66px; padding: 1px 2px; background: transparent; color: #fff;
+        width: 66px; padding: 0; background: transparent; color: #fff;
         border: 1px solid rgba(255,255,255,.25); border-radius: 4px; font: 12px system-ui, sans-serif;
       }
       .top select option { background: #1b1f24; }
       .top input[type=checkbox] { width: auto; margin: 0; }
       .row:hover { background: transparent; }
       .dialog {
-        position: absolute; left: 6px; right: 6px; top: 60px; z-index: 5;
+        position: absolute; left: 0; right: 0; top: 60px; z-index: 5;
         background: #000; border: 1px solid rgba(255,255,255,.25);
-        border-radius: 8px; padding: 8px; text-shadow: 0 0 3px #000, 0 0 2px #000; font-size: 12px;
+        border-radius: 8px; padding: 0; text-shadow: 0 0 3px #000, 0 0 2px #000; font-size: 12px;
         max-height: 70vh; overflow-y: auto;
       }
-      .dialog .title { display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 6px; }
+      .dialog .title { display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 0; }
       .dialog .close { background: transparent; border: 0; color: #fff; cursor: pointer; font-size: 14px; }
       .top input.fixed { color: #ffd166; cursor: default; }
       .top label {
         display: flex; align-items: center; justify-content: space-between;
-        font-size: 12px; margin: 3px 0;
+        font-size: 12px; margin: 0;
       }
-      .top .field { display: flex; align-items: center; gap: 3px; }
+      .top .field { display: flex; align-items: center; gap: 0; }
       .top input {
-        width: 58px; padding: 2px 4px; background: transparent; color: #fff;
+        width: 58px; padding: 0; background: transparent; color: #fff;
         border: 1px solid rgba(255,255,255,.25); border-radius: 4px; font: 12px system-ui, sans-serif;
         text-align: right;
       }
 
       .buildings {
-        display: flex; flex-wrap: wrap; gap: 2px; padding: 6px 8px;
+        display: flex; flex-wrap: wrap; gap: 0; padding: 0;
         border-bottom: 1px solid rgba(255,255,255,.15);
       }
       .building {
-        width: 28px; height: 28px; font-size: 18px; border: 0; border-radius: 6px;
+        width: 31px; height: 31px; font-size: 23px; line-height: 31px; border: 0; border-radius: 0; overflow: hidden;
         background: transparent; cursor: pointer; padding: 0;
       }
       .building:hover { background: transparent; }
@@ -295,10 +298,10 @@
 
       .list { overflow-y: auto; flex: 1; }
       .row {
-        max-height: 75px; height: 75px; overflow: hidden;
-        padding: 0 8px; border-bottom: 1px solid rgba(255,255,255,.12); box-sizing: border-box;
+        min-height: 75px; overflow: hidden;  /* grows when the inputs need a second line */
+        padding: 0; border-bottom: 1px solid rgba(255,255,255,.12); box-sizing: border-box;
       }
-      .main { display: flex; align-items: center; gap: 8px; height: 50px; }
+      .main { display: flex; align-items: center; gap: 0; height: 50px; }
       /* Product icon at the full height of the row's top part (50px), no margin or padding. */
       .main > img { width: 50px; height: 50px; margin: 0; padding: 0; object-fit: contain; flex: none; background: transparent; display: block; }
       /* Product icon split in two on hover: left half = encyclopedia, right half = components tree. */
@@ -322,20 +325,20 @@
         background: #0c0f13; color: #fff; border: 1px solid rgba(255,255,255,.25); border-radius: 8px;
         font: 12px/1.3 system-ui, sans-serif; box-shadow: 0 6px 24px rgba(0,0,0,.7);
       }
-      .tree_head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,.15); }
+      .tree_head { display: flex; align-items: center; gap: 3px; padding: 0; border-bottom: 1px solid rgba(255,255,255,.15); }
       .tree_head img { width: 28px; height: 28px; object-fit: contain; }
       .tree_head .t { flex: 1; font-weight: 700; font-size: 13px; }
-      .tree_head input { width: 56px; padding: 2px 4px; background: transparent; color: #fff; text-align: right;
+      .tree_head input { width: 56px; padding: 0; background: transparent; color: #fff; text-align: right;
         border: 1px solid rgba(255,255,255,.25); border-radius: 4px; font: 12px system-ui, sans-serif; }
       .tree_head .close { background: transparent; border: 0; color: #fff; cursor: pointer; font-size: 14px; }
-      .tree_body { overflow: auto; padding: 10px; }
+      .tree_body { overflow: auto; padding: 0; }
       .tree_wrap { width: max-content; margin: 0 auto; }
       .tnode { display: flex; flex-direction: column; align-items: center; }
       .tkids { display: flex; align-items: flex-start; position: relative; padding-top: 12px; }
       .tkids[hidden] { display: none; }
       /* Lines: down from the parent, across the components, and down to each one. */
       .tkids::before { content: ''; position: absolute; top: 0; left: 50%; height: 12px; border-left: 1px solid rgba(255,255,255,.35); }
-      .tkids > .tnode { position: relative; padding: 12px 3px 0; }
+      .tkids > .tnode { position: relative; padding: 12px 0 0; }
       .tkids > .tnode::before { content: ''; position: absolute; top: 0; left: 0; right: 0; border-top: 1px solid rgba(255,255,255,.35); }
       .tkids > .tnode:first-child::before { left: 50%; }
       .tkids > .tnode:last-child::before { right: 50%; }
@@ -348,17 +351,17 @@
       .tcard.has_kids .ico { cursor: pointer; }
       .tcard.folded .ico::after { content: '+'; position: absolute; left: -8px; top: -4px; font: 700 12px system-ui, sans-serif; color: #4cd07d; }
       /* Box split in two: price on top, % below. */
-      .tbox { margin-top: 3px; width: 100%; border: 1px solid rgba(255,255,255,.25); border-radius: 4px; overflow: hidden; text-align: center; font-size: 10px; }
-      .tbox .tp { padding: 1px 2px; color: #7fd7ff; border-bottom: 1px solid rgba(255,255,255,.25); white-space: nowrap; }
-      .tbox .tq { padding: 1px 2px; color: #4cd07d; font-weight: 700; }
-      .tree_sub { color: #aaa; font-size: 10px; letter-spacing: .06em; margin: 14px 0 6px; border-top: 1px solid rgba(255,255,255,.15); padding-top: 8px; }
-      .traw { display: flex; flex-wrap: wrap; gap: 8px 10px; max-width: 640px; }
+      .tbox { margin-top: 0; width: 100%; border: 1px solid rgba(255,255,255,.25); border-radius: 4px; overflow: hidden; text-align: center; font-size: 10px; }
+      .tbox .tp { padding: 0; color: #7fd7ff; border-bottom: 1px solid rgba(255,255,255,.25); white-space: nowrap; }
+      .tbox .tq { padding: 0; color: #4cd07d; font-weight: 700; }
+      .tree_sub { color: #aaa; font-size: 10px; letter-spacing: .06em; margin: 0; border-top: 1px solid rgba(255,255,255,.15); padding-top: 0; }
+      .traw { display: flex; flex-wrap: wrap; gap: 0; max-width: 640px; }
       .extras {
-        height: 25px; display: flex; align-items: center; justify-content: flex-start; gap: 10px;
-        padding-left: 0; overflow-x: auto; overflow-y: hidden; white-space: nowrap;
+        min-height: 25px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 0;
+        padding-left: 0; white-space: nowrap;
       }
-      .extra { display: inline-flex; align-items: center; gap: 2px; cursor: pointer; flex: none; }
-      .extra img { width: 20px; height: 20px; object-fit: contain; border: 0; background: transparent; }
+      .extra { display: inline-flex; align-items: center; gap: 0; cursor: pointer; flex: none; }
+      .extra img { width: 25px; height: 25px; object-fit: contain; border: 0; background: transparent; }
       .extra input {
         appearance: none; -webkit-appearance: none; margin: 0; cursor: pointer;
         width: 13px; height: 13px; border: 0; border-radius: 3px;
@@ -373,44 +376,73 @@
       .extra.na input { cursor: default; }
       .extras .sep { width: 1px; height: 16px; background: rgba(255,255,255,.3); flex: none; }
       .extras .empty_small { font-size: 11px; color: #ccc; }
-      .extras .costs { margin-left: auto; flex: none; font-size: 10px; color: #ddd; padding-left: 6px; }
+      .extras .costs { margin-left: auto; flex: none; font-size: 10px; color: #ddd; padding-left: 0; }
       .info { min-width: 0; flex: 1; }
       .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .line1 { display: flex; align-items: baseline; gap: 6px; }
+      .line1 { display: flex; align-items: baseline; gap: 3px; }
       .line1 .name { flex: 1; min-width: 0; }
       .uh { flex: none; font: 700 12px system-ui, sans-serif; color: #ffd166; }
+      .row.tall .uh { font-size: 13px; }  /* same as the best offers below it */
       .uh.neg { color: #e06767; }
       .line1 .net { flex: none; font: 700 12px system-ui, sans-serif; color: #7fd7ff; }
       .line1 .net.neg { color: #e06767; }
       .line1 .net::before { content: '· '; color: #ddd; font-weight: 400; }
-      .line2 { display: grid; grid-template-columns: 1fr 1fr; font-size: 11px; color: #4cd07d; margin-top: 1px; }
+      .line2 { display: grid; grid-template-columns: 1fr 1fr; font-size: 11px; color: #4cd07d; margin-top: 0; }
       .line2.neg { color: #e06767; }
-      .prices { font-size: 11px; color: #e6e6e6; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      /* Retail rows: one more line (price and quality inputs), so the row is taller than 75px. */
-      .row.tall { height: auto; max-height: none; }
-      .row.tall .main { height: auto; min-height: 50px; padding: 2px 0; }
-      .row_inputs { display: flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 11px; color: #ddd; }
-      .best_offers { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin-top: 3px; font-size: 10px; color: #ddd; }
-      .best_offer { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); border-radius: 3px;
-        color: #eee; font-size: 10px; padding: 1px 4px; cursor: pointer; }
+      .prices { font-size: 11px; color: #e6e6e6; margin-top: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      /* Retail rows: one more line (price and quality inputs), so the top part grows. */
+      .row.tall .main { height: auto; min-height: 50px; padding: 0; }
+      .row_inputs { display: flex; align-items: center; gap: 3px; margin-top: 0; font-size: 11px; color: #ddd; }
+      /* Best market offers: one per line, using the full width of the row (number, quality, price, $/h). */
+      .best_offers { display: flex; flex-direction: column; width: 100%; }
+      .best_offer {
+        display: grid; grid-template-columns: 1fr 2fr 3fr 4fr; width: 100%; box-sizing: border-box; text-align: left;
+        background: rgba(255,255,255,.08); border: 0; border-top: 1px solid rgba(255,255,255,.18);
+        color: #eee; font: 700 13px/1.3 system-ui, sans-serif; text-shadow: inherit; cursor: pointer;
+      }
       .best_offer:hover { background: rgba(255,255,255,.2); }
       .best_offer .star { color: #ffd166; }
-      .best_offer .hour { color: #ffd166; font-weight: 700; }
+      .best_offer .hour { color: #ffd166; font-weight: 700; text-align: right; }
       .row_label { flex: none; }
       /* Retail row inputs: selling price and quality (empty = suggested price / general quality). */
       .row_input {
-        flex: none; height: 16px; padding: 0 2px; margin: 0; box-sizing: border-box; text-align: right;
+        flex: none; height: 16px; padding: 0; margin: 0; box-sizing: border-box; text-align: right;
         background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.3); border-radius: 3px;
         font: 10px system-ui, sans-serif;
       }
       .row_input.personal_price_input { width: 70px; }
       .row_input.quality_input { width: 40px; }
-      .row_star { flex: none; color: #ffd166; margin-left: 6px; }
+      /* Production: a line to try a quality and price, and the 3 best qualities (sell, inputs, $/h, less wages and admin). */
+      .quality_list { width: 100%; }
+      .quality_row {
+        display: grid; grid-template-columns: 28px 48px 1fr 42px 42px; align-items: center;
+        border-top: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.08);
+        font: 700 12px/1.3 system-ui, sans-serif; white-space: nowrap;
+      }
+      .quality_row > * { text-align: right; min-width: 0; }
+      .quality_row > .star { text-align: left; color: #ffd166; }
+      .quality_row.titles { background: transparent; color: #aaa; font-weight: 400; font-size: 10px; }
+      /* Inputs: one per line = price, icon, quality. */
+      .quality_row .input_price { display: flex; align-items: center; justify-content: flex-end; color: #eee; font-size: 11px; }
+      .quality_row .input_price img { width: 16px; height: 16px; object-fit: contain; }
+      .quality_row .input_price .star { color: #ffd166; }
+      .quality_row input[type=number] { appearance: textfield; -moz-appearance: textfield; }
+      .quality_row input::-webkit-inner-spin-button { display: none; }
+      .quality_row.best { cursor: pointer; }
+      .quality_row.best:hover { background: rgba(255,255,255,.2); }
+      .quality_row .wide { grid-column: 3 / -1; }
+      .quality_row a.input_price { color: #7fd7ff; text-decoration: none; }
+      .quality_row a.input_price:hover { text-decoration: underline; }
+      .quality_row .before { color: #ffd166; } .quality_row .after { color: #4cd07d; }
+      .quality_row .neg { color: #e06767; }
+      .quality_row .row_input { width: 100%; height: 18px; font-size: 12px; }
+      .quality_row .row_input.edited { border-color: #ffd166; color: #ffd166; }
+      .row_star { flex: none; color: #ffd166; margin-left: 0; }
       .up { color: #4cd07d; } .down { color: #e06767; }
-      .empty { padding: 12px; color: #ddd; }
+      .empty { padding: 0; color: #ddd; }
       /* Waiting message: big text and a button that opens the Exchange (product 1) so the game loads the prices. */
-      .empty.waiting { padding: 20px 14px; font-size: 16px; line-height: 1.4; text-align: center; }
-      .load_btn { display: inline-block; margin-top: 14px; padding: 8px 18px; font-size: 15px; font-weight: 700;
+      .empty.waiting { padding: 0; font-size: 16px; line-height: 1.4; text-align: center; }
+      .load_btn { display: block; width: 100%; margin-top: 0; padding: 0; font-size: 15px; font-weight: 700;
         color: #111; background: #ffd166; border-radius: 5px; text-decoration: none; cursor: pointer; }
       .load_btn:hover { background: #ffe08a; }
       button.load_btn { border: none; font-family: inherit; }
@@ -425,27 +457,33 @@
       }
       .purchases[hidden] { display: none; }
       .purchases_head {
-        display: flex; align-items: center; gap: 8px; padding: 4px 6px;
-        border-bottom: 1px solid rgba(255,255,255,.15); font-weight: 700; font-size: 11px; letter-spacing: .06em;
+        display: flex; align-items: center; gap: 0; padding: 0;
+        border-bottom: 1px solid rgba(255,255,255,.15); font-weight: 700; font-size: 14px; text-align: center;
         cursor: move; user-select: none; touch-action: none;
       }
       .purchases_head .title { flex: 1; min-width: 0; }
-      .purchases_head svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-      .purchases_move, .purchases_close { flex: none; padding: 3px; border-radius: 4px; }
+      .purchases_head svg { display: block; width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+      .purchases_move, .purchases_close { flex: none; padding: 0; border-radius: 4px; }
       .purchases_close { background: transparent; color: #fff; border: 0; cursor: pointer; }
       .purchases_head:hover .purchases_move { color: #ffd166; }
       .purchases_close:hover { background: #b23b3b; }
-      .purchases_list { overflow-y: auto; padding: 8px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+      .purchases_list { overflow-y: auto; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: max-content; gap: 0; }
       .purchases_list .empty_small { grid-column: 1 / -1; }
       .purchase_item {
-        aspect-ratio: 1; min-width: 0; box-sizing: border-box; padding: 3px 2px; overflow: hidden;
-        display: flex; flex-direction: column; align-items: center; justify-content: space-between;
-        background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.2); border-radius: 4px;
+        aspect-ratio: 1; min-width: 0; box-sizing: border-box; padding: 0; overflow: hidden;
+        position: relative;
+        background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.2);
       }
-      .purchase_item img { flex: 1; min-height: 0; max-width: 100%; object-fit: contain; }
-      .purchase_item .n { flex: 1; min-height: 0; max-width: 100%; overflow: hidden; font-size: 9px; text-align: center; }
-      .purchase_item .p { flex: none; color: #ffd166; font-weight: 700; font-size: 11px; white-space: nowrap; }
-      .purchases_list .empty_small { font-size: 11px; color: #ccc; }
+      .purchase_item img { display: block; width: 100%; height: 100%; object-fit: contain; }
+      .purchase_remove {
+        position: absolute; top: 0; right: 0; width: 22px; height: 22px; display: none;
+        background: #b23b3b; color: #fff; border: 0; cursor: pointer; font: 700 16px/22px system-ui, sans-serif; text-align: center;
+      }
+      .purchase_item:hover .purchase_remove, .purchase_remove:focus-visible { display: block; }
+      .purchase_remove:hover { background: #e04a4a; }
+      .purchase_item .n { display: block; font-size: 12px; text-align: center; }
+      .purchase_item .p { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,.6); color: #ffd166; font-weight: 700; font-size: 13px; text-align: center; white-space: nowrap; }
+      .purchases_list .empty_small { font-size: 11px; line-height: 1.5; color: #ccc; }  /* 1.5: no scrollbar when empty */
 
       /* ----- left CALC panel ----- */
       .calc {
@@ -458,7 +496,7 @@
       .calc_toggle {
         position: absolute; right: -24px; top: 50%; width: 24px; height: 56px; padding: 0;
         background: rgba(12, 15, 19, .7); color: #fff; border: 0; border-radius: 0 6px 6px 0;
-        writing-mode: vertical-rl; font: 700 10px system-ui, sans-serif; letter-spacing: .1em;
+        writing-mode: vertical-rl; font: 700 14px system-ui, sans-serif;
         text-shadow: 0 0 3px #000; cursor: pointer;
       }
       .calc_toggle.chain_toggle { top: calc(50% + 60px); height: 64px; }
@@ -467,79 +505,79 @@
       .calc:not(.closed) .calc_toggle.on { color: #ffd166; }
       .calc.view_chain .calc_view, .calc:not(.view_chain) .chain_view { display: none; }
       .chain_view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-      .chain_prices { padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,.25); max-height: 45vh; overflow-y: auto; }
-      .chain_prices .sub { color: #aaa; font-size: 10px; letter-spacing: .06em; margin: 0 0 2px; }
-      .chain_prices .sum { display: flex; justify-content: space-between; font-weight: 700; margin-top: 4px; font-size: 12px; }
-      .calc input.chain_price { width: 72px; flex: none; padding: 1px 3px; font-size: 11px; }
+      .chain_prices { padding: 0; border-bottom: 1px solid rgba(255,255,255,.25); max-height: 45vh; overflow-y: auto; }
+      .chain_prices .sub { color: #aaa; font-size: 10px; letter-spacing: .06em; margin: 0; }
+      .chain_prices .sum { display: flex; justify-content: space-between; font-weight: 700; margin-top: 0; font-size: 12px; }
+      .calc input.chain_price { width: 72px; flex: none; padding: 0; font-size: 11px; }
       .calc input.chain_price.edited { border-color: #ffd166; color: #ffd166; }
       .calc_head {
         display: flex; align-items: center; justify-content: space-between;
-        padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,.15);
+        padding: 0; border-bottom: 1px solid rgba(255,255,255,.15);
       }
       .calc_title { font-weight: 700; letter-spacing: .08em; }
-      .calc_hours { display: flex; align-items: center; gap: 4px; font-size: 12px; }
+      .calc_hours { display: flex; align-items: center; gap: 3px; font-size: 12px; }
       .calc input, .calc select {
-        padding: 2px 4px; background: transparent; color: #fff; text-align: right;
+        padding: 0; background: transparent; color: #fff; text-align: right;
         border: 1px solid rgba(255,255,255,.25); border-radius: 4px; font: 12px system-ui, sans-serif;
       }
       .calc select { text-align: left; }
       .calc select option { background: #1b1f24; }
       .calc_hours_input { width: 52px; }
-      .calc_actions { display: flex; gap: 4px; padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,.15); }
+      .calc_actions { display: flex; gap: 0; padding: 0; border-bottom: 1px solid rgba(255,255,255,.15); }
       .calc_btn {
-        flex: 1; padding: 3px 0; background: transparent; color: #fff; cursor: pointer; text-shadow: none;
+        flex: 1; padding: 0; background: transparent; color: #fff; cursor: pointer; text-shadow: none;
         border: 1px solid rgba(255,255,255,.35); border-radius: 4px; font: 600 11px system-ui, sans-serif;
       }
       .calc_btn[disabled] { opacity: .35; cursor: default; }
       .calc_rows { overflow-y: auto; flex: 1; }
-      .calc_row { padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,.12); }
-      .calc_row .head { display: flex; align-items: center; gap: 4px; }
+      .calc_row { padding: 0; border-bottom: 1px solid rgba(255,255,255,.12); }
+      .calc_row .head { display: flex; align-items: center; gap: 3px; }
       .calc_row .head select { flex: 1; min-width: 0; }
       .calc_row .head input { width: 36px; }
       .calc_row .head .row_star { margin-left: 0; }
       .calc_row .head input.quality { width: 32px; }
       .calc_row .head input.quality.edited { border-color: #ffd166; color: #ffd166; }
-      .calc_row .remove { background: transparent; border: 0; color: #e06767; cursor: pointer; font-size: 14px; padding: 0 2px; }
-      .calc_prods { display: flex; flex-wrap: wrap; gap: 2px; margin: 4px 0; }
-      .calc_prod { width: 26px; height: 26px; padding: 1px; border: 1px solid transparent; border-radius: 4px; background: transparent; cursor: pointer; }
-      .calc_prod img { width: 22px; height: 22px; object-fit: contain; }
+      .calc_row .remove { background: transparent; border: 0; color: #e06767; cursor: pointer; font-size: 14px; padding: 0; }
+      .calc_prods { display: flex; flex-wrap: wrap; gap: 0; margin: 0; }
+      .calc_prod { width: 31px; height: 31px; box-sizing: border-box; padding: 0; border: 1px solid transparent; border-radius: 4px; background: transparent; cursor: pointer; }
+      .calc_prod img { display: block; width: 100%; height: 100%; object-fit: contain; }
       .calc_item .q.na { color: #888; }
-      .calc_item.calc_cols { color: #aaa; font-size: 10px; margin-top: 4px; border-bottom: 1px solid #444; }
+      .calc_item.calc_cols { color: #aaa; font-size: 10px; margin-top: 0; border-bottom: 1px solid #444; }
       .calc_item.calc_cols .q, .calc_item.calc_cols .c { font-weight: 400; color: #aaa; cursor: help; }
       .calc_item .img_slot { width: 16px; flex: none; }
-      .calc_prod .no_img { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 1px dashed #666; border-radius: 3px; font-size: 9px; color: #999; }
+      .calc_prod .no_img { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; box-sizing: border-box; border: 1px dashed #666; border-radius: 3px; font-size: 9px; color: #999; }
       .calc_prod.sel { border-color: #4cd07d; background: rgba(76,208,125,.15); }
       .calc_res { font-size: 11px; color: #ddd; }
       .calc_res b { color: #ffd166; }
       .calc_res b.up { color: #4cd07d; } .calc_res b.down { color: #e06767; }
-      .calc_line { display: flex; align-items: center; gap: 4px; font-size: 11px; color: #ddd; padding: 1px 0; }
+      .calc_line { display: flex; align-items: center; gap: 3px; font-size: 11px; color: #ddd; padding: 0; }
       .calc_line > span:last-child { margin-left: auto; flex: none; }
       .calc_line .n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .calc_line img { width: 16px; height: 16px; object-fit: contain; flex: none; }
       .calc_line.bold { font-weight: 700; color: #fff; }
       .calc_line .up { color: #4cd07d; } .calc_line .down { color: #e06767; }
-      .calc_item { display: flex; align-items: center; gap: 4px; font-size: 11px; padding: 1px 0; }
+      .calc_item { display: flex; align-items: center; gap: 3px; font-size: 11px; padding: 0; }
       .calc_item img { width: 16px; height: 16px; object-fit: contain; flex: none; }
       .calc_item .n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .calc_item .q { flex: none; font-weight: 700; }
       .calc_item .q.missing { color: #e06767; } .calc_item .q.ok { color: #4cd07d; }
       .calc_item .c { flex: none; color: #7fd7ff; width: 54px; text-align: right; }
       .calc_total .calc_item .q { min-width: 34px; text-align: right; }
-      .calc_total { padding: 6px 8px; border-top: 1px solid rgba(255,255,255,.25); max-height: 45vh; overflow-y: auto; }
-      .calc_total .sub { color: #aaa; font-size: 10px; letter-spacing: .06em; margin: 4px 0 2px; }
-      .chain_sale { padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,.12); background: rgba(76,208,125,.06); }
-      .chain_sale .sub { color: #aaa; font-size: 10px; letter-spacing: .06em; margin: 0 0 2px; }
-      .chain_sale .sub.summary { margin-top: 6px; padding-top: 4px; border-top: 1px solid rgba(255,255,255,.2); }
-      .chain_sale .sum { margin-top: 2px; }
-      .chain_sale .sum { display: flex; justify-content: space-between; font-weight: 700; margin-top: 4px; font-size: 12px; }
+      .calc_total { padding: 0; border-top: 1px solid rgba(255,255,255,.25); max-height: 45vh; overflow-y: auto; }
+      .calc_total .sub { color: #aaa; font-size: 10px; letter-spacing: .06em; margin: 0; }
+      .chain_sale { padding: 0; border-bottom: 1px solid rgba(255,255,255,.12); background: rgba(76,208,125,.06); }
+      .chain_sale .sub { color: #aaa; font-size: 10px; letter-spacing: .06em; margin: 0; }
+      .chain_sale .sub.summary { margin-top: 0; padding-top: 0; border-top: 1px solid rgba(255,255,255,.2); }
+      .chain_sale .sum { margin-top: 0; }
+      .chain_sale .sum { display: flex; justify-content: space-between; font-weight: 700; margin-top: 0; font-size: 12px; }
       .chain_sale .sum .up { color: #4cd07d; } .chain_sale .sum .down { color: #e06767; }
-      .calc_total .sum { display: flex; justify-content: space-between; font-weight: 700; margin-top: 4px; font-size: 12px; }
-      .calc .empty_small { font-size: 11px; color: #ccc; padding: 6px 8px; }
+      .calc_total .sum { display: flex; justify-content: space-between; font-weight: 700; margin-top: 0; font-size: 12px; }
+      .calc .empty_small { font-size: 11px; color: #ccc; padding: 0; }
 
       .tip {
         position: fixed; z-index: 2147483647; pointer-events: none; max-width: 320px;
         background: #000; color: #fff; border: 1px solid rgba(255,255,255,.25); border-radius: 6px;
-        padding: 6px 8px; font: 12px/1.4 system-ui, sans-serif; text-shadow: none; white-space: pre-line;
+        padding: 0; font: 12px/1.4 system-ui, sans-serif; text-shadow: none; white-space: pre-line;
         box-shadow: 0 2px 8px rgba(0,0,0,.6);
       }
     </style>
@@ -1011,23 +1049,27 @@
       $buildings.appendChild(sel);
     }
     if (q_label) $buildings.appendChild(q_label);
-    if (state.tab === 'store') $buildings.appendChild(build_clear_button());
+    if (CLEAR_KEYS[state.tab]) $buildings.appendChild(build_clear_button());
     $buildings.appendChild(all_label);
   }
 
   // Store tab: "Clear" puts the quality and the Buy price of every row of this tab back to 0 (general
   // quality, Exchange price / own cost). Only products of this tab; the Space tab keeps its values.
-  const CLEAR_KEYS = ['retail_quality', 'personal_price'];
+  // Production tab: forgets the selling prices and qualities typed on its rows (they are not saved).
+  const CLEAR_KEYS = { store: ['retail_quality', 'personal_price'], production: [] };
   function build_clear_button() {
     const kinds = new Set();
-    for (const e of TABS.store.buildings) e.kinds.forEach(k => kinds.add(String(k)));
+    const keys = CLEAR_KEYS[state.tab];
+    for (const e of TABS[state.tab].buildings) e.kinds.forEach(k => kinds.add(String(k)));
     const b = document.createElement('button');
     b.className = 'reset_btn';
     b.textContent = translate('clear');
-    b.title = translate('clear_title');
-    b.disabled = !CLEAR_KEYS.some(key => Object.keys(state[key]).some(k => kinds.has(k)));
+    b.title = translate(state.tab === 'store' ? 'clear_title' : 'clear_production_title');
+    b.disabled = state.tab === 'production' ? !sell_tries.size
+      : !keys.some(key => Object.keys(state[key]).some(k => kinds.has(k)));
     b.onclick = () => {
-      for (const key of CLEAR_KEYS) for (const k of Object.keys(state[key])) if (kinds.has(k)) delete state[key][k];
+      if (state.tab === 'production') sell_tries.clear();
+      for (const key of keys) for (const k of Object.keys(state[key])) if (kinds.has(k)) delete state[key][k];
       save_state();
       render_buildings();
       render_list();
@@ -1231,8 +1273,6 @@
           line.className = 'row_inputs';
           line.append(...retail_inputs(t.kind));
           info.appendChild(line);
-          const offers = best_offers_line(t.kind);
-          if (offers) info.appendChild(offers);
           row.classList.add('tall');
         }
       }
@@ -1257,6 +1297,9 @@
       icon.append(img, link, tree_btn);
       main.append(icon, info);
       row.appendChild(main);
+      const offers = retail_mode() && best_offers_list(t.kind);
+      if (offers) row.appendChild(offers);
+      if (state.tab === 'production' && has_profit) row.appendChild(quality_list(t, g, base));
       row.appendChild(build_extras(t.kind, base));
       $list.appendChild(row);
     }
@@ -1305,6 +1348,162 @@
     star.className = 'row_star';
     star.textContent = '★';
     return [label, personal, star, quality];
+  }
+
+  // ---------- Production: $/h by quality ----------
+  // Typed by the player: kind -> { price, quality } (price missing = Exchange price at that quality).
+  // In memory only: a refresh or a realm change forgets them.
+  const sell_tries = new Map();
+
+  // Best Exchange offer of a product with at least this quality: { price, quality }. Quality 0 is the ticker price;
+  // the others need the product's offers, which the game sends when its Exchange page is opened (null without them).
+  function best_offer_at(kind, quality) {
+    const offers = (market_offers.get(kind) || []).filter(o => o.quality >= quality);
+    const best = offers.length ? offers.reduce((a, b) => (b.price < a.price || (b.price === a.price && b.quality > a.quality) ? b : a)) : null;
+    if (quality > 0) return best;
+    const price = ticker.get(kind)?.price ?? null;
+    if (price == null) return null;
+    return { price, quality: best && best.price === price ? best.quality : 0 };
+  }
+  // Inputs to make 1 unit of quality N: quality N − 1 or better (quality 0 and 1 use any), each one at its Exchange
+  // price, also the ones marked "Produced". Products that cannot be bought use your own cost.
+  // [{ kind, amount, quality needed, offer: { price, quality } or null }]
+  function inputs_at(kind, quality) {
+    const needed = Math.max(quality - 1, 0);
+    return Object.entries(SIMCO_RECIPES[kind].inputs).map(([k, amount]) => {
+      const input = Number(k);
+      const own = is_no_exchange(input) ? input_cost(input) : null;
+      return { kind: input, amount, needed, offer: own != null ? { price: own, quality: needed } : best_offer_at(input, needed) };
+    });
+  }
+  // One line of the Inputs column: "$100 (icon) ★2", or a link to the input's Exchange page when its price is missing.
+  function input_price_el({ kind, amount, needed, offer }, base) {
+    const el = document.createElement(offer ? 'span' : 'a');
+    el.className = 'input_price';
+    const name = name_of(kind);
+    const src = image_of(kind);
+    const icon = document.createElement(src ? 'img' : 'span');
+    if (src) icon.src = base + src; else icon.textContent = name;
+    if (offer) {
+      el.title = `${name}: ${fmt(amount)} × $${fmt(offer.price)} = $${round2(amount * offer.price)} ${translate('per_unit')}`;
+      const star = document.createElement('span');
+      star.className = 'star';
+      star.textContent = '★' + offer.quality;
+      el.append('$' + (offer.price >= 1000 ? fmt(offer.price) : round2(offer.price)), icon, star);
+    } else {
+      // Opened only by the player's click. With the page already loaded, nobody sells that quality.
+      const loaded = market_offers.has(kind);
+      el.href = `https://www.simcompanies.com/market/resource/${kind}/`;
+      el.title = translate('quality_open_title', { name, quality: needed });
+      el.append(translate(loaded ? 'quality_no_offers' : 'quality_load'), icon);
+    }
+    return el;
+  }
+
+  // Result of making one quality and selling it at `price`: $/h = (price − inputs) × u/h (before) and the same
+  // less wages and admin (after). Both null when a price is missing.
+  function quality_result(kind, quality, price, g) {
+    const inputs = inputs_at(kind, quality);
+    const known = price != null && inputs.every(i => i.offer);
+    const before = known ? (price - inputs.reduce((sum, i) => sum + i.amount * i.offer.price, 0)) * g.uh : null;
+    return { kind, quality, price, inputs, before, after: known ? before - (g.worker_u + g.admin_u) * g.uh : null };
+  }
+  // Cells after the selling price: inputs, $/h and $/h less wages and admin.
+  function append_result(line, r, base) {
+    const cell = document.createElement('span');
+    // No price for the product itself at this quality: the same message, for its own Exchange page.
+    if (r.price == null) cell.append(input_price_el({ kind: r.kind, needed: r.quality, offer: null }, base));
+    cell.append(...r.inputs.map(i => input_price_el(i, base)));
+    if (!cell.childNodes.length) cell.textContent = '—';
+    line.appendChild(cell);
+    if (r.before == null) { cell.className = 'wide'; return; }  // no $/h: the message uses its space
+    const value = (cls, v) => `<span class="${cls}${v < 0 ? ' neg' : ''}">${fmt(Math.round(v))}</span>`;
+    line.insertAdjacentHTML('beforeend', value('before', r.before) + value('after', r.after));
+  }
+
+  const BEST_QUALITIES = 3;
+  function quality_list(t, g, base) {
+    const { kind } = t;
+    const market_price = (quality) => {
+      const offer = best_offer_at(kind, quality);
+      return offer && Math.round(offer.price * 1000) / 1000;
+    };
+    const set_try = (value) => {
+      if (value.price || value.quality) sell_tries.set(kind, value); else sell_tries.delete(kind);
+      render_buildings();   // turns the Clear button on/off
+      render_list();
+    };
+    const list = document.createElement('div');
+    list.className = 'quality_list';
+    list.insertAdjacentHTML('beforeend', `<div class="quality_row titles"><span class="star">★</span><span>${translate('sell')}</span>` +
+      `<span title="${translate('quality_inputs_title')}">${translate('inputs')}</span><span title="${translate('quality_before_title')}">$/h</span>` +
+      `<span title="${translate('quality_after_title')}">${translate('quality_after')}</span></div>`);
+
+    // 1. Line with the quality and selling price boxes.
+    const typed = sell_tries.get(kind) || {};
+    const quality = typed.quality || 0;
+    const market = market_price(quality);
+    const price = typed.price ?? market;
+    const make = (cls, value, title, edited, on_change) => {
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.min = '0';
+      input.className = `row_input ${cls}${edited ? ' edited' : ''}`;
+      input.value = value ?? '';
+      input.title = title;
+      input.dataset.kind = String(kind);
+      input.addEventListener('keydown', e => e.stopPropagation());
+      input.addEventListener('click', e => e.stopPropagation());
+      input.addEventListener('change', () => {
+        on_change(parseFloat(input.value) || 0);
+        // The list was rebuilt: keep the focus on the same box so the arrow keys keep working.
+        $list.querySelector(`.${cls}[data-kind="${kind}"]`)?.focus();
+      });
+      return input;
+    };
+    const quality_input = make('sell_quality_input', quality, translate('sell_quality_title'), quality > 0,
+      (v) => set_try({ ...typed, quality: Math.min(Math.max(Math.trunc(v), 0), MAX_QUALITY) }));
+    quality_input.max = String(MAX_QUALITY);
+    const price_input = make('sell_price_input', price, translate('sell_price_title', { price: market == null ? '—' : fmt(market) }),
+      typed.price != null, (v) => {
+        const n = Math.round(v * 1000) / 1000;
+        set_try({ quality, ...(n > 0 && n !== market ? { price: n } : {}) });
+      });
+    price_input.step = '0.1';
+    const try_line = document.createElement('div');
+    try_line.className = 'quality_row';
+    try_line.append(quality_input, price_input);
+    append_result(try_line, quality_result(kind, quality, price, g), base);
+    list.appendChild(try_line);
+
+    // 2. The best qualities to make, at Exchange prices, by $/h less wages and admin. The ones without
+    // the price of an input go last. Clicking one puts its quality in the boxes.
+    const offers = market_offers.get(kind);
+    if (!offers) {
+      const line = document.createElement('div');
+      line.className = 'quality_row';
+      line.innerHTML = `<span class="star" style="grid-column: 1 / 3">${translate('quality_best')}</span>`;
+      const cell = document.createElement('span');
+      cell.className = 'wide';
+      cell.append(input_price_el({ kind, needed: 0, offer: null }, base));
+      line.appendChild(cell);
+      list.appendChild(line);
+      return list;
+    }
+    [...new Set([0, ...offers.map(o => o.quality)])]
+      .map(q => quality_result(kind, q, market_price(q), g))
+      .sort((a, b) => (b.after ?? -Infinity) - (a.after ?? -Infinity) || a.quality - b.quality)
+      .slice(0, BEST_QUALITIES)
+      .forEach(r => {
+        const line = document.createElement('div');
+        line.className = 'quality_row best';
+        line.innerHTML = `<span class="star">★${r.quality}</span><span>$${r.price >= 1000 ? fmt(r.price) : round2(r.price)}</span>`;
+        line.title = translate('quality_best_title');
+        line.onclick = (e) => { if (!e.target.closest('a')) set_try({ quality: r.quality }); };
+        append_result(line, r, base);
+        list.appendChild(line);
+      });
+    return list;
   }
 
   // "Hour: Sales $886 − Product $336 − Worker wages $311 − Admin $18.29 = $220"
@@ -1814,7 +2013,7 @@
           `<span class="q missing">${to_buy > 0 ? '−' + round2(to_buy) : ''}</span>` +
           `<span class="c">${to_buy > 0 && t ? '$' + fmt(Math.round(to_buy * t.price)) : ''}</span></div>`;
       }).join('');
-      if (!warehouse.size) html += `<div class="empty_small" style="padding:2px 0">${translate('warehouse_empty')}</div>`;
+      if (!warehouse.size) html += `<div class="empty_small">${translate('warehouse_empty')}</div>`;
       html += `<div class="sum"><span>${translate('calc_buy_cost')}</span><span>$${fmt(Math.round(total_cost))}${missing_price ? ' *' : ''}</span></div>`;
     }
     $calc_total.innerHTML = html;
@@ -1837,20 +2036,16 @@
 
   // Retail row: best 3 market offers of the product (only once the game loaded its market page).
   // Clicking one fills the row's buying price and quality with it.
-  function best_offers_line(kind) {
+  function best_offers_list(kind) {
     const best = best_retail_offers(kind);
     if (!best.length) return null;
     const box = document.createElement('div');
     box.className = 'best_offers';
-    const label = document.createElement('span');
-    label.className = 'row_label';
-    label.textContent = translate('best_offers') + ':';
-    box.appendChild(label);
     best.forEach(({ o, g }, idx) => {
       const b = document.createElement('button');
       b.className = 'best_offer';
       b.title = translate('best_offer_title', { price: round2(g.price), uh: round2(g.uh), rlw: round2(g.rlw), qty: fmt(o.quantity) });
-      b.innerHTML = `${idx + 1}. <span class="star">★${o.quality}</span> $${round2(o.price)} <span class="hour">$${fmt(Math.round(g.hour))}/h</span>`;
+      b.innerHTML = `<span>${idx + 1}.</span><span class="star">★${o.quality}</span><span>$${round2(o.price)}</span><span class="hour">$${fmt(Math.round(g.hour))}/h</span>`;
       b.onclick = (e) => {
         e.stopPropagation();
         state.personal_price[kind] = o.price;
@@ -1988,7 +2183,7 @@
     $chain_prices.innerHTML = '';
     let total = 0, missing_price = false;
     if (!to_buy.size) {
-      $chain_prices.innerHTML = `<div class="empty_small" style="padding:0">${translate('chain_prices_empty')}</div>`;
+      $chain_prices.innerHTML = `<div class="empty_small">${translate('chain_prices_empty')}</div>`;
     } else {
       $chain_prices.insertAdjacentHTML('beforeend', `<div class="sub">${translate('chain_prices')}</div>` +
         `<div class="calc_item calc_cols"><span class="img_slot"></span><span class="n">${translate('calc_col_name')}</span>` +
@@ -2053,6 +2248,18 @@
   let purchases = {};
   let purchases_queue = Promise.resolve();  // one write at a time
 
+  // Reads the saved averages of a realm, lets `change` edit them and saves them again.
+  function update_purchases(realm, change) {
+    purchases_queue = purchases_queue.then(async () => {
+      const all = as_object((await chrome.storage.local.get('simco_purchases')).simco_purchases);
+      all[realm] = as_object(all[realm]);
+      change(all[realm]);
+      await chrome.storage.local.set({ simco_purchases: all });
+      purchases = all;
+      render_purchases();
+    }).catch(err => console.warn('[SimCo Helper] Could not save the purchases:', err));
+  }
+
   // Exchange purchase (POST /api/v2/market-order/take/, sent by the game when the player buys).
   // One purchase can take several offers: its current price is the average weighted by quantity.
   function load_purchase(data) {
@@ -2069,18 +2276,12 @@
     // The URL has no realm: the buyer's company tells it.
     const company = state.companies[data.trades[0].buyer];
     const realm = company ? company.realm : state.realm;
-    purchases_queue = purchases_queue.then(async () => {
-      const all = as_object((await chrome.storage.local.get('simco_purchases')).simco_purchases);
-      const averages = as_object(all[realm]);
+    update_purchases(realm, (averages) => {
       for (const [kind, b] of bought) {
         const current = b.cost / b.quantity;
         averages[kind] = averages[kind] > 0 ? (averages[kind] + current) / 2 : current;
       }
-      all[realm] = averages;
-      await chrome.storage.local.set({ simco_purchases: all });
-      purchases = all;
-      render_purchases();
-    }).catch(err => console.warn('[SimCo Helper] Could not save the purchase:', err));
+    });
   }
 
   // In the center of the screen until the player drags it; always kept inside the screen.
@@ -2093,11 +2294,12 @@
   window.addEventListener('resize', () => { if (state.purchases.open) place_purchases(); });
 
   function render_purchases() {
+    if (!state_loaded) return;  // wait for the saved position
     $purchases.hidden = !state.purchases.open;
     $purchases_toggle.classList.toggle('on', state.purchases.open);
     if (!state.purchases.open) return;
     const rows = Object.entries(as_object(purchases[state.realm]))
-      .map(([kind, average]) => ({ average, img: image_of(Number(kind)), name: name_of(Number(kind)) }))
+      .map(([kind, average]) => ({ kind, average, img: image_of(Number(kind)), name: name_of(Number(kind)) }))
       .sort((a, b) => a.name.localeCompare(b.name));
     $purchases_list.innerHTML = rows.length ? '' : `<div class="empty_small">${translate('purchases_empty')}</div>`;
     const base = image_base();
@@ -2110,7 +2312,13 @@
       if (r.img) icon.src = base + r.img; else { icon.className = 'n'; icon.textContent = r.name; }
       const p = document.createElement('span'); p.className = 'p';
       p.textContent = '$' + (r.average >= 1000 ? fmt(r.average) : round2(r.average));
-      d.append(icon, p);
+      const remove = document.createElement('button');
+      remove.className = 'purchase_remove';
+      remove.title = translate('purchases_remove', { name: r.name });
+      remove.textContent = '✕';
+      const realm = state.realm;
+      remove.onclick = () => update_purchases(realm, (averages) => { delete averages[r.kind]; });
+      d.append(icon, p, remove);
       $purchases_list.appendChild(d);
     }
     place_purchases();  // after filling it: the center depends on its height
@@ -2472,6 +2680,7 @@
     save_state();  // keeps the settings of the realm we leave
     if (realm_known) { clearTimeout(session_timer); stash_realm(state.realm); }
     state.realm = realm;
+    sell_tries.clear();
     if (realm_known) { restore_realm(realm); render_realm(); }
   }
 
@@ -2780,8 +2989,8 @@
         if (Number.isFinite(saved.calc.hours)) state.calc.hours = saved.calc.hours;
       }
       if (saved.purchases && typeof saved.purchases === 'object') {
-        const { open, x, y } = saved.purchases;
-        state.purchases = { open: open === true, x: Number.isFinite(x) ? x : null, y: Number.isFinite(y) ? y : null };
+        const { x, y } = saved.purchases;
+        if (Number.isFinite(x) && Number.isFinite(y)) Object.assign(state.purchases, { x, y });
       }
       if (saved.realms && typeof saved.realms === 'object') {
         for (const [r, v] of Object.entries(saved.realms)) if (is_realm(r) && v && typeof v === 'object') state.realms[r] = v;
