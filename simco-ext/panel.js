@@ -64,7 +64,7 @@
     purchases: { open: true, x: null, y: null },  // floating window of average buying prices: always starts open, only x, y are saved (null = center of the screen)
     realm: 0,              // current realm (read from the URLs the game requests)
     realms: {},            // realm -> its own settings (see realm_snapshot)
-    companies: {}          // company id -> { realm, name, level, max_buildings } (from /players/me/companies/)
+    companies: {}          // company id -> { realm, name, level } (from /players/me/companies/)
   };
   // Active = turned on (ON button) and with at least one panel visible (helper, CALC or purchases).
   // With all of them hidden it behaves like OFF: hook.js does not copy responses, no badge.
@@ -183,6 +183,7 @@
       .sec_body[hidden] { display: none; }
       .contact_body a { display: block; color: #7fd7ff; font-size: 11px; text-decoration: none; padding: 0; }
       .contact_body a:hover { text-decoration: underline; }
+      .contact_note { color: #ddd; font-size: 11px; }
       .warehouse_list { max-height: 160px; overflow-y: auto; }
       .wh_row { display: flex; align-items: center; gap: 3px; font-size: 11px; padding: 0; }
       .wh_row img { width: 16px; height: 16px; object-fit: contain; flex: none; }
@@ -426,7 +427,7 @@
       /* The 3 best qualities to make: sell, inputs, $/h, $/h less wages and admin. */
       .quality_list { width: 100%; }
       .quality_row {
-        display: grid; grid-template-columns: 25px 46px 1fr 40px 40px; align-items: center;
+        display: grid; grid-template-columns: 25px 58px 1fr 38px 38px; align-items: center;
         border-top: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.08);
         font: 700 12px/1.3 system-ui, sans-serif; white-space: nowrap;
       }
@@ -437,8 +438,7 @@
       .quality_row .input_price { display: flex; align-items: center; justify-content: flex-end; color: #eee; font-size: 11px; }
       .quality_row .input_price img { width: 16px; height: 16px; object-fit: contain; }
       .quality_row .input_price .star { color: #ffd166; }
-      .quality_row input[type=number] { appearance: textfield; -moz-appearance: textfield; }
-      .quality_row input::-webkit-inner-spin-button { display: none; }
+      .quality_row input::-webkit-inner-spin-button { opacity: 1; }  /* arrows always visible */
       .quality_row .wide { grid-column: 3 / -1; }
       .load_link { display: flex; align-items: center; color: #7fd7ff; text-decoration: none; }
       .load_link img { width: 16px; height: 16px; object-fit: contain; }
@@ -599,7 +599,8 @@
         <div class="top_title"><span><span class="ext_name"></span> <span class="realm_name"></span></span><span class="right"><button class="lang" data-i18n_title="lang_title">ES</button><button class="power" data-i18n_title="power_title">ON</button></span></div>
         <div class="drop_row"><button class="drop_toggle" data-sec="contact"><span class="arrow">▸</span> <span data-i18n="contact">CONTACT</span></button></div>
         <div class="sec_body contact_body">
-          <a href="https://github.com/wolf-mtwo" target="_blank" rel="noopener">GitHub: wolf-mtwo</a>
+          <div class="contact_note" data-i18n="open_source">Open source project. Contribute on:</div>
+          <a href="https://github.com/wolf-mtwo/simco-helper" target="_blank" rel="noopener">GitHub: wolf-mtwo/simco-helper</a>
           <a href="mailto:wolf.mtwo@outlook.com">wolf.mtwo@outlook.com</a>
         </div>
         <div class="drop_row"><button class="drop_toggle" data-sec="settings" data-i18n_title="settings_toggle"><span class="arrow">▸</span> <span data-i18n="settings">SETTINGS</span></button><button class="btn_info" data-i18n_title="info_title">i</button></div>
@@ -1506,7 +1507,10 @@
       // The Exchange price until another is typed; empty or 0 goes back to it.
       const price_box = number_box('sell', `${key}_sell`, price, translate('sell_price_title', { price: fmt(market) }), list_prices.has(key),
         (v) => { if (v > 0 && v !== market) list_prices.set(key, v); else list_prices.delete(key); });
+      // Arrows: exactly ± 0.1 from the current price. With a min, the browser would round to multiples of 0.1 instead.
       price_box.step = '0.1';
+      price_box.removeAttribute('min');
+      price_box.defaultValue = price_box.value;
       line.append(star, price_box);
 
       const cell = document.createElement('span');
@@ -2726,15 +2730,14 @@
   }
 
   // Companies of the player (GET /api/v2/players/me/companies/): one per realm,
-  // [{ id, company, realmId, level: { maxBuildings, ... } }]. Kept in state.companies
+  // [{ id, company, realmId, level: { level, ... } }]. Kept in state.companies
   // so URLs with a company id (/resources/{id}/, /companies/{id}/...) tell the realm too.
   function load_companies(list) {
     if (!Array.isArray(list)) return;
     const companies = {};
     for (const c of list) {
       if (!c || typeof c.id !== 'number' || !is_realm(c.realmId) || c.deleted) continue;
-      companies[c.id] = { realm: c.realmId, name: c.company, level: c.level && c.level.level,
-        max_buildings: c.level && c.level.maxBuildings };
+      companies[c.id] = { realm: c.realmId, name: c.company, level: c.level && c.level.level };
     }
     state.companies = companies;
     console.log('[SimCo Helper] Companies:', companies);
@@ -2830,11 +2833,11 @@
 - Product cost = Exchange price if I buy it, or the cost of making it (inputs + worker + admin) if I make it myself.
 - My own production used as an input or sold in my own store pays no Exchange fee and no transport.
 - An input I make myself is worth what I save versus buying it, not what I would get by selling it.
-- I can have at most max_buildings buildings. While I have fewer, I can build new ones; at the limit I can only swap one (replace it with another building type) or upgrade its level.
+- I can have at most max_buildings buildings, and I already have that many: I cannot build new ones, only swap one (replace it with another building type) or upgrade its level.
 - Building level multiplies units/h and wages. The products table is at level 1: multiply units_hour and units_sold_hour by each building's level (unit_worker_cost and unit_admin_cost stay the same).
 
 ## Data I provide (below)
-- cash, sales_speed_bonus, production_speed_bonus, admin_overhead, exchange_fee, transport_price, max_buildings (how many buildings my company level allows).
+- cash, sales_speed_bonus, production_speed_bonus, admin_overhead, exchange_fee, transport_price, max_buildings (the number of buildings I have now).
 - buildings: my building types with how many I have and their levels.
 - current_stock: product, quantity, Exchange price and total value. I don't have the cost per unit: use the Exchange price as its value.
 - products: one row per building type I own and product. production rows = the game's production calculator (inputs with their Exchange price, transport_units, units_hour, unit_worker_cost, unit_admin_cost). retail rows = the game's sales calculator (retail_price, units_sold_hour, revenue_less_wages_per_unit). exchange_price is the current Exchange price of the product.
@@ -2962,7 +2965,7 @@
       `exchange_fee: ${num(fee_rate() * 100)}%`,
       `transport_price: ${transport_price() == null ? 'no_data' : num(transport_price(), 3)}`,
       `buildings: ${buildings_line()}`,
-      `max_buildings: ${company_of_realm(state.realm)?.max_buildings ?? 'no_data'}`
+      `max_buildings: ${my_buildings.length || 'no_data'}`  // always the current amount: the AI must not suggest new buildings
     ].join('\n'));
     parts.push('## current_stock\n\n' + stock_table());
     parts.push('## products (building level 1)\n\n' + products_table());
