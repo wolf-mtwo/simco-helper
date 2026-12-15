@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SimCo Helper",
-  "version": "0.8.0",
+  "version": "0.10.0",
   "description": "Sim Companies helper: profit panel, production calculator, warehouse and a one-click AI analysis prompt.",
   "icons": {
     "16": "icons/icon16.png",

@@ -416,15 +416,15 @@
       }
       .row_input.personal_price_input { width: 70px; }
       .row_input.quality_input { width: 40px; }
-      /* Production calculator: selling price, quality, $/h and $/h less wages and admin. */
+      /* Production calculator: selling price, quality, $/h (yellow) and net $/h (light blue). */
       .calculator { display: flex; flex-wrap: wrap; align-items: center; width: 100%; font: 700 12px/1.3 system-ui, sans-serif; white-space: nowrap; }
       .calculator .row_input { height: 20px; font-size: 12px; }
       .calculator .sell_price_input { width: 58px; }
       .calculator .sell_quality_input { width: 30px; }
       .calculator .result { margin-left: auto; }
-      .calculator .before { color: #ffd166; } .calculator .after { color: #4cd07d; }
+      .calculator .hour { color: #ffd166; } .calculator .net_hour { color: #7fd7ff; }
       .calculator .neg { color: #e06767; }
-      /* The 3 best qualities to make: sell, inputs, $/h, $/h less wages and admin. */
+      /* The 3 best qualities to make: sell, inputs, $/h (yellow) and net $/h (light blue). */
       .quality_list { width: 100%; }
       .quality_row {
         display: grid; grid-template-columns: 25px 58px 1fr 38px 38px; align-items: center;
@@ -443,7 +443,8 @@
       .load_link { display: flex; align-items: center; color: #7fd7ff; text-decoration: none; }
       .load_link img { width: 16px; height: 16px; object-fit: contain; }
       .load_link:hover { text-decoration: underline; }
-      .quality_row .before { color: #ffd166; } .quality_row .after { color: #4cd07d; }
+      .calculator > .load_link { margin-left: 4px; color: #e06767; }  /* NO OFFERS at the quality set */
+      .quality_row .hour { color: #ffd166; } .quality_row .net_hour { color: #7fd7ff; }
       .quality_row .neg { color: #e06767; }
       .quality_row .row_input { width: 100%; height: 18px; font-size: 12px; }
       .calculator .row_input.edited, .quality_row .row_input.edited { border-color: #ffd166; color: #ffd166; }
@@ -1376,8 +1377,8 @@
     if (price == null) return null;
     return { price, quality: best && best.price === price ? best.quality : 0 };
   }
-  // Inputs to make 1 unit of quality N: quality N − 1 or better (quality 0 and 1 use any), each one at its Exchange
-  // price, also the ones marked "Produced". Products that cannot be bought use your own cost.
+  // Inputs to make 1 unit of quality N: quality N − 1 or better (quality 0 and 1 use any), each one at the cheapest
+  // Exchange price, also the ones marked "Produced". Products that cannot be bought use your own cost.
   // [{ kind, amount, quality needed, offer: { price, quality } or null }]
   function inputs_at(kind, quality) {
     const needed = Math.max(quality - 1, 0);
@@ -1422,24 +1423,34 @@
     });
     return input;
   }
-  // Result of making one quality and selling it at `price`: $/h = (price − inputs) × u/h (before) and the same
-  // less wages and admin (after). Both null when a price is missing.
+  // Result of making one quality and selling it at `price`: hour = (price − inputs − wages
+  // − admin) × u/h, and net = also less Exchange fee and transport. Both null when a price is missing.
   function quality_result(kind, quality, price, inputs, g) {
     const known = price != null && inputs.every(i => i.offer);
-    const before = known ? (price - inputs.reduce((sum, i) => sum + i.amount * i.offer.price, 0)) * g.uh : null;
-    return { quality, price, inputs, before, after: known ? before - (g.worker_u + g.admin_u) * g.uh : null };
+    if (!known) return { quality, price, inputs, hour: null, net: null };
+    const per_unit = price - inputs.reduce((sum, i) => sum + i.amount * i.offer.price, 0) - g.worker_u - g.admin_u;
+    return { quality, price, inputs, hour: per_unit * g.uh, net: (per_unit - price * fee_rate() - g.transport) * g.uh };
   }
   const round_price = (v) => v == null ? null : Math.round(v * 1000) / 1000;
   const market_price_at = (kind, quality) => round_price(best_offer_at(kind, quality)?.price);
+  // Cheapest offer of the highest quality on sale: the calculator's default price when nobody sells the quality set.
+  function top_quality_price(kind) {
+    const offers = market_offers.get(kind) || [];
+    if (!offers.length) return null;
+    const top = Math.max(...offers.map(o => o.quality));
+    return round_price(Math.min(...offers.filter(o => o.quality === top).map(o => o.price)));
+  }
   const hour_value_html = (cls, v) => `<span class="${cls}${v < 0 ? ' neg' : ''}">${fmt(Math.round(v))}</span>`;
 
-  // Calculator of a Production row: selling price and quality (both saved per realm) -> $/h and $/h less wages
-  // and admin. The inputs are at their Exchange price, not at the ones typed on the list below.
+  // Calculator of a Production row: selling price and quality (both saved per realm) -> two numbers, buying
+  // the inputs at the cheapest Exchange price: $/h less inputs, wages and admin (yellow), and also less fee and transport (light blue).
   function calculator_line(t, g, base) {
     const { kind } = t;
     const saved = state.sell_tries[kind] || {};
     const quality = saved.quality || 0;
-    const market = market_price_at(kind, quality);
+    const offer_price = market_price_at(kind, quality);
+    const no_offers = offer_price == null && market_offers.has(kind);
+    const market = offer_price ?? top_quality_price(kind);
     const save = (value) => {
       if (value.price || value.quality) state.sell_tries[kind] = value; else delete state.sell_tries[kind];
       save_state();
@@ -1458,12 +1469,14 @@
     star.className = 'row_star';
     star.textContent = '★';
     line.append('$', price_box, star, quality_box);
+    // Nobody sells this quality: the $/h uses the default or typed price, and the warning stays visible.
+    if (no_offers) line.appendChild(load_link(kind, quality, base));
     const r = quality_result(kind, quality, saved.price ?? market, inputs_at(kind, quality), g);
     const result = document.createElement('span');
     result.className = 'result';
-    if (r.before != null) {
+    if (r.hour != null) {
       result.title = translate('calculator_title');
-      result.innerHTML = `$/h: ${hour_value_html('before', r.before)} · ${hour_value_html('after', r.after)}`;
+      result.innerHTML = `$/h: ${hour_value_html('hour', r.hour)} · ${hour_value_html('net_hour', r.net)}`;
     } else {
       // One missing price at a time: the product's own, then its inputs.
       const missing = r.inputs.find(i => !i.offer);
@@ -1473,7 +1486,7 @@
     return line;
   }
 
-  // The 3 qualities that earn the most to the producer: $/h less wages and admin, selling at the Exchange price of each
+  // The 3 qualities that earn the most to the producer: net $/h (less fee and transport), selling at the Exchange price of each
   // one. The quality set in the calculator is the highest one the player can make: no line goes above it.
   // The ones without the price of an input go last. The selling price can be edited (not saved): it changes that
   // line only, and the order stays the same.
@@ -1484,15 +1497,15 @@
     const list = document.createElement('div');
     list.className = 'quality_list';
     list.insertAdjacentHTML('beforeend', `<div class="quality_row titles"><span class="star">★</span><span>${translate('sell')}</span>` +
-      `<span title="${translate('quality_inputs_title')}">${translate('inputs')}</span><span title="${translate('quality_before_title')}">$/h</span>` +
-      `<span title="${translate('quality_after_title')}">${translate('quality_after')}</span></div>`);
+      `<span title="${translate('quality_inputs_title')}">${translate('inputs')}</span><span title="${translate('quality_hour_title')}">$/h</span>` +
+      `<span title="${translate('quality_net_title')}">${translate('quality_net')}</span></div>`);
 
     // Qualities worth comparing: 0, the ones on sale and the highest the player can make.
     const offers = market_offers.get(kind);
     const results = [...new Set([0, ...(offers || []).map(o => o.quality), ...(offers ? [max_quality] : [])])]
       .filter(q => q <= max_quality && market_price_at(kind, q) != null)
       .map(q => quality_result(kind, q, market_price_at(kind, q), inputs_at(kind, q), g))
-      .sort((a, b) => (b.after ?? -Infinity) - (a.after ?? -Infinity) || a.quality - b.quality);
+      .sort((a, b) => (b.net ?? -Infinity) - (a.net ?? -Infinity) || a.quality - b.quality);
     for (const { quality, price: market, inputs } of results.slice(0, BEST_QUALITIES)) {
       const key = `${kind}_${quality}`;
       const price = list_prices.get(key) ?? market;
@@ -1529,7 +1542,7 @@
         cell.appendChild(el);
       }
       line.appendChild(cell);
-      if (r.before != null) line.insertAdjacentHTML('beforeend', hour_value_html('before', r.before) + hour_value_html('after', r.after));
+      if (r.hour != null) line.insertAdjacentHTML('beforeend', hour_value_html('hour', r.hour) + hour_value_html('net_hour', r.net));
       else cell.className = 'wide';  // no $/h: the message uses its space
       list.appendChild(line);
     }
