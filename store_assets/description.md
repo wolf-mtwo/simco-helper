@@ -28,7 +28,7 @@ Deja de hacer cuentas en una planilla. SimCo Helper agrega un panel al juego que
 
 **🤖 Análisis con IA**
 - Con un clic copia un prompt de análisis completo, listo para pegar en ChatGPT, Claude, Gemini u otra IA.
-- Incluye tus datos reales: caja, deuda, bonus, precio del transporte, tus edificios, tu stock y, para cada producto que fabricás o vendés, los mismos números que las calculadoras de producción y venta del juego.
+- Incluye tus datos reales: caja, bonus, precio del transporte, tus edificios, tu stock y, para cada producto que fabricás o vendés, los mismos números que las calculadoras de producción y venta del juego.
 - Le pide a la IA qué conviene hacer en cada edificio, precios de corte, cuántas horas aguanta tu caja, dónde vender tu stock, las mejores inversiones y la ganancia total de la empresa por hora y por día.
 - Podés editar el prompt antes de copiarlo. Si falta algún dato, te avisa qué abrir en el juego (Almacén o Exchange).
 
@@ -71,7 +71,7 @@ Stop doing the math in a spreadsheet. SimCo Helper adds a panel to the game that
 
 **🤖 AI analysis**
 - One click copies a complete analysis prompt, ready to paste into ChatGPT, Claude, Gemini or any other AI.
-- It includes your real data: cash, debt, bonuses, transport price, your buildings, your stock and, for every product you make or sell, the same numbers as the game's production and sales calculators.
+- It includes your real data: cash, bonuses, transport price, your buildings, your stock and, for every product you make or sell, the same numbers as the game's production and sales calculators.
 - It asks the AI what each building should do, break-even prices, how many hours your cash lasts, where to sell your stock, the best investments and your company's total profit per hour and per day.
 - You can edit the prompt before copying it. If some data is missing, it tells you what to open in the game (Warehouse or Exchange).
 

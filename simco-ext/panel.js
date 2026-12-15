@@ -60,13 +60,14 @@
     sort: 'hour',          // Production: 'hour' = yellow $/h · 'exchange' = light blue $/h (with fee and transport)
     calc: { open: false, hours: 24, rows: [], view: 'calc' },  // left panel: rows = [{ type, level, kind }]; view = 'calc' | 'chain'
     chain: { rows: [], prices: {} },  // CHAIN view: its own rows and input kind -> price typed (missing = market price)
+    purchases: { open: false, x: null, y: null },  // floating window of average buying prices (x, y = null: center of the screen)
     realm: 0,              // current realm (read from the URLs the game requests)
     realms: {},            // realm -> its own settings (see realm_snapshot)
     companies: {}          // company id -> { realm, name, level, max_buildings } (from /players/me/companies/)
   };
-  // Active = turned on (ON button) and with at least one panel visible (helper or CALC).
-  // With both hidden it behaves like OFF: hook.js does not copy responses, no badge.
-  const is_active = () => state.enabled && (state.open || state.calc.open);
+  // Active = turned on (ON button) and with at least one panel visible (helper, CALC or purchases).
+  // With all of them hidden it behaves like OFF: hook.js does not copy responses, no badge.
+  const is_active = () => state.enabled && (state.open || state.calc.open || state.purchases.open);
 
   // ---------- realms ----------
   // Each realm is a different company: bonus, weather, transport price, economy, "produced" checks,
@@ -414,6 +415,38 @@
       .load_btn:hover { background: #ffe08a; }
       button.load_btn { border: none; font-family: inherit; }
 
+      /* ----- floating purchases window ----- */
+      .purchases {
+        position: fixed; width: 250px; max-height: 60vh; box-sizing: border-box;
+        background: rgba(12, 15, 19, .85); color: #fff; z-index: 2147483646;
+        border: 1px solid rgba(255,255,255,.25); border-radius: 6px;
+        text-shadow: 0 0 3px #000, 0 0 2px #000; font: 13px/1.2 system-ui, sans-serif;
+        display: flex; flex-direction: column;
+      }
+      .purchases[hidden] { display: none; }
+      .purchases_head {
+        display: flex; align-items: center; gap: 8px; padding: 4px 6px;
+        border-bottom: 1px solid rgba(255,255,255,.15); font-weight: 700; font-size: 11px; letter-spacing: .06em;
+        cursor: move; user-select: none; touch-action: none;
+      }
+      .purchases_head .title { flex: 1; min-width: 0; }
+      .purchases_head svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+      .purchases_move, .purchases_close { flex: none; padding: 3px; border-radius: 4px; }
+      .purchases_close { background: transparent; color: #fff; border: 0; cursor: pointer; }
+      .purchases_head:hover .purchases_move { color: #ffd166; }
+      .purchases_close:hover { background: #b23b3b; }
+      .purchases_list { overflow-y: auto; padding: 8px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+      .purchases_list .empty_small { grid-column: 1 / -1; }
+      .purchase_item {
+        aspect-ratio: 1; min-width: 0; box-sizing: border-box; padding: 3px 2px; overflow: hidden;
+        display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+        background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.2); border-radius: 4px;
+      }
+      .purchase_item img { flex: 1; min-height: 0; max-width: 100%; object-fit: contain; }
+      .purchase_item .n { flex: 1; min-height: 0; max-width: 100%; overflow: hidden; font-size: 9px; text-align: center; }
+      .purchase_item .p { flex: none; color: #ffd166; font-weight: 700; font-size: 11px; white-space: nowrap; }
+      .purchases_list .empty_small { font-size: 11px; color: #ccc; }
+
       /* ----- left CALC panel ----- */
       .calc {
         position: fixed; top: 0; left: 0; width: ${PANEL_WIDTH}px; height: 100vh; box-sizing: border-box;
@@ -429,6 +462,8 @@
         text-shadow: 0 0 3px #000; cursor: pointer;
       }
       .calc_toggle.chain_toggle { top: calc(50% + 60px); height: 64px; }
+      .calc_toggle.purchases_toggle { top: calc(50% + 128px); height: 76px; }
+      .calc .purchases_toggle.on { color: #ffd166; }
       .calc:not(.closed) .calc_toggle.on { color: #ffd166; }
       .calc.view_chain .calc_view, .calc:not(.view_chain) .chain_view { display: none; }
       .chain_view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
@@ -564,6 +599,7 @@
     <div class="calc closed">
       <button class="calc_toggle calc_view_toggle" data-i18n_title="calc_title">CALC</button>
       <button class="calc_toggle chain_toggle" data-i18n="chain_short" data-i18n_title="chain_title">CHAIN</button>
+      <button class="calc_toggle purchases_toggle" data-i18n="purchases_short" data-i18n_title="purchases_title">BOUGHT</button>
       <div class="calc_head">
         <span class="calc_title">CALC</span>
         <label class="calc_hours"><span data-i18n="hours">Hours</span> <input type="number" min="0" step="1" class="calc_hours_input"></label>
@@ -581,6 +617,14 @@
         </div>
         <div class="calc_rows chain_rows"></div>
       </div>
+    </div>
+    <div class="purchases" hidden>
+      <div class="purchases_head">
+        <span class="purchases_move" data-i18n_title="move"><svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/></svg></span>
+        <span class="title" data-i18n="purchases_title">Average buying price</span>
+        <button class="purchases_close" data-i18n_title="close"><svg viewBox="0 0 24 24"><path d="M4 4l16 16M20 4L4 20"/></svg></button>
+      </div>
+      <div class="purchases_list"></div>
     </div>`;
 
   const $panel = root.querySelector('.panel');
@@ -1029,6 +1073,7 @@
 
   function render_list() {
     render_warehouse();
+    render_purchases();
     render_calc();
     if (!is_active()) { $list.innerHTML = `<div class="empty">${translate('off')}</div>`; return; }
     if (!ticker.size) return;
@@ -1996,6 +2041,133 @@
     save_state(); render_calc();
   };
 
+  // ---------- purchases (floating window) ----------
+  // Average buying price per product. Only the average is kept: new = (old + current) / 2.
+  // It has its own storage key, { realm: { kind: average } }, always re-read before writing
+  // so two tabs of the game do not overwrite each other's purchases.
+  const $purchases = root.querySelector('.purchases');
+  const $purchases_head = root.querySelector('.purchases_head');
+  const $purchases_list = root.querySelector('.purchases_list');
+  const $purchases_toggle = root.querySelector('.purchases_toggle');
+  const as_object = (v) => (v && typeof v === 'object' ? v : {});
+  let purchases = {};
+  let purchases_queue = Promise.resolve();  // one write at a time
+
+  // Exchange purchase (POST /api/v2/market-order/take/, sent by the game when the player buys).
+  // One purchase can take several offers: its current price is the average weighted by quantity.
+  function load_purchase(data) {
+    if (!data || !Array.isArray(data.trades)) return;
+    const bought = new Map();
+    for (const t of data.trades) {
+      if (!t || typeof t.kind !== 'number' || !(t.quantity > 0) || !(t.price > 0)) continue;
+      const b = bought.get(t.kind) || { quantity: 0, cost: 0 };
+      b.quantity += t.quantity;
+      b.cost += t.quantity * t.price;
+      bought.set(t.kind, b);
+    }
+    if (!bought.size) return;
+    // The URL has no realm: the buyer's company tells it.
+    const company = state.companies[data.trades[0].buyer];
+    const realm = company ? company.realm : state.realm;
+    purchases_queue = purchases_queue.then(async () => {
+      const all = as_object((await chrome.storage.local.get('simco_purchases')).simco_purchases);
+      const averages = as_object(all[realm]);
+      for (const [kind, b] of bought) {
+        const current = b.cost / b.quantity;
+        averages[kind] = averages[kind] > 0 ? (averages[kind] + current) / 2 : current;
+      }
+      all[realm] = averages;
+      await chrome.storage.local.set({ simco_purchases: all });
+      purchases = all;
+      render_purchases();
+    }).catch(err => console.warn('[SimCo Helper] Could not save the purchase:', err));
+  }
+
+  // In the center of the screen until the player drags it; always kept inside the screen.
+  function place_purchases() {
+    const x = state.purchases.x ?? (innerWidth - $purchases.offsetWidth) / 2;
+    const y = state.purchases.y ?? (innerHeight - $purchases.offsetHeight) / 2;
+    $purchases.style.left = Math.max(0, Math.min(x, innerWidth - $purchases.offsetWidth)) + 'px';
+    $purchases.style.top = Math.max(0, Math.min(y, innerHeight - $purchases_head.offsetHeight)) + 'px';
+  }
+  window.addEventListener('resize', () => { if (state.purchases.open) place_purchases(); });
+
+  function render_purchases() {
+    $purchases.hidden = !state.purchases.open;
+    $purchases_toggle.classList.toggle('on', state.purchases.open);
+    if (!state.purchases.open) return;
+    const rows = Object.entries(as_object(purchases[state.realm]))
+      .map(([kind, average]) => ({ average, img: image_of(Number(kind)), name: name_of(Number(kind)) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    $purchases_list.innerHTML = rows.length ? '' : `<div class="empty_small">${translate('purchases_empty')}</div>`;
+    const base = image_base();
+    for (const r of rows) {
+      const d = document.createElement('div');
+      d.className = 'purchase_item';
+      d.title = `${r.name}: $${fmt(r.average)}`;
+      // The name is shown only when there is no icon; otherwise it is in the tooltip.
+      const icon = document.createElement(r.img ? 'img' : 'span');
+      if (r.img) icon.src = base + r.img; else { icon.className = 'n'; icon.textContent = r.name; }
+      const p = document.createElement('span'); p.className = 'p';
+      p.textContent = '$' + (r.average >= 1000 ? fmt(r.average) : round2(r.average));
+      d.append(icon, p);
+      $purchases_list.appendChild(d);
+    }
+    place_purchases();  // after filling it: the center depends on its height
+  }
+
+  function toggle_purchases() {
+    state.purchases.open = !state.purchases.open;
+    save_state(); render_purchases(); update_activity();
+  }
+  $purchases_toggle.onclick = toggle_purchases;
+  root.querySelector('.purchases_close').onclick = toggle_purchases;
+
+  // Drag by the header.
+  let drag = null;  // pointer position inside the window
+  $purchases_head.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    drag = { x: e.clientX - $purchases.offsetLeft, y: e.clientY - $purchases.offsetTop };
+    $purchases_head.setPointerCapture(e.pointerId);
+  });
+  $purchases_head.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    state.purchases.x = e.clientX - drag.x;
+    state.purchases.y = e.clientY - drag.y;
+    place_purchases();
+  });
+  $purchases_head.addEventListener('lostpointercapture', () => { drag = null; save_state(); });
+
+  chrome.storage.local.get('simco_purchases').then(({ simco_purchases: saved }) => { purchases = as_object(saved); render_purchases(); });
+  // Purchases saved by another tab.
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes.simco_purchases) return;
+    purchases = as_object(changes.simco_purchases.newValue);
+    render_purchases();
+  });
+
+  // ---------- Exchange page: offers at or below the average buying price, in green ----------
+  // Only reads the rows the game already drew (no requests). The product is in the page URL
+  // (/market/resource/{kind}/) and the price in each row: aria-label="market order, price $6.3, quantity 9590, ...".
+  const OFFER_ROWS = '.container .col-sm-8 table tr[aria-label]';
+  const GOOD_OFFER_CLASS = 'simco_helper_good_offer';
+  const offer_style = document.createElement('style');
+  offer_style.textContent = `.${GOOD_OFFER_CLASS} > * { background-color: rgba(76, 208, 125, .35) !important; }`;
+  document.head.appendChild(offer_style);
+  function mark_offers() {
+    const page = location.pathname.match(/\/market\/resource\/(\d+)/);
+    const average = page && is_active() ? as_object(purchases[state.realm])[page[1]] : null;
+    for (const row of document.querySelectorAll(page ? OFFER_ROWS : '.' + GOOD_OFFER_CLASS)) {
+      const label = (row.getAttribute('aria-label') || '').match(/\$\s*([\d.,]+)/);
+      const price = label ? parseFloat(label[1].replace(/,/g, '')) : NaN;
+      // Same price counts too; the margin covers rounding in the decimals.
+      const good = average > 0 && price <= average + 1e-6;
+      if (row.classList.contains(GOOD_OFFER_CLASS) !== good) row.classList.toggle(GOOD_OFFER_CLASS, good);
+    }
+  }
+  // The game redraws the rows on its own: local check, like the URL one in content.js.
+  setInterval(mark_offers, 500);
+
   function render_all() {
     render_calc();
     apply_language();
@@ -2140,6 +2312,7 @@
     if (!c) return;
     for (const [k, img] of Object.entries(c)) if (!image_cache.has(Number(k))) image_cache.set(Number(k), img);
     render_calc();
+    render_purchases();
   }
 
   // Retail info changes once a day. We keep a local copy (not a request) to have it after a reload.
@@ -2195,10 +2368,9 @@
     for (const v of Object.values(data)) if (v && typeof v === 'object' && !Array.isArray(v)) find_economy(v, depth + 1);
   }
 
-  // Company cash and debt: read from the responses the game asks for
-  // (/companies/... or /players/me/...). We look for fields with these names.
-  const finances = { cash: null, debt: null, cash_url: '', debt_url: '' };
-  const DEBT_KEYS = ['debt', 'loan', 'loans', 'totalDebt', 'debtAmount'];
+  // Company cash: read from the responses the game asks for
+  // (/companies/... or /players/me/...), from the `money` field.
+  const finances = { cash: null, cash_url: '' };
   function find_finances(data, url, depth = 0) {
     if (!data || typeof data !== 'object' || depth > 4) return;
     if (Array.isArray(data)) return;
@@ -2206,34 +2378,41 @@
       if (finances.cash !== data.money) console.log('[SimCo Helper] Cash:', data.money, url);
       finances.cash = data.money; finances.cash_url = url;
     }
-    for (const k of DEBT_KEYS) {
-      if (typeof data[k] === 'number') {
-        if (finances.debt !== data[k]) console.log(`[SimCo Helper] Debt (${k}):`, data[k], url);
-        finances.debt = data[k]; finances.debt_url = url;
-      }
-    }
     for (const v of Object.values(data)) if (v && typeof v === 'object') find_finances(v, url, depth + 1);
   }
 
   // Company buildings: read from any game response with a list of objects
-  // whose `kind` is a known building letter and `size`/`level` is a number.
+  // that are known buildings and whose `size`/`level` is a number.
   const BUILDING_TYPES = new Map([...SIMCO_STORES, ...SIMCO_FACTORIES].map(e => [String(e.id), e]));
+  // /api/v2/companies/me/buildings/ sends `kind` as a number instead of our letter.
+  // Numbers seen so far; any other one is matched by its image file or its name.
+  const BUILDING_KIND_NUMBERS = new Map([[18, 'r'], [38, 'H'], [41, 'T'], [50, 'u']]);
+  const building_slug = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, '_');
+  // Factories go last so they win over the stores with the same name (Hangar, Aerospace Factory...).
+  const BUILDING_SLUGS = new Map([...SIMCO_STORES, ...SIMCO_FACTORIES].map(e => [building_slug(e.name), String(e.id)]));
+  // Our building letter for an object sent by the game, or null.
+  function building_type_id(o) {
+    const k = o.kind ?? o.buildingKind;
+    if (typeof k === 'string') return BUILDING_TYPES.has(k) ? k : null;
+    // Products also have a numeric `kind`: only objects with a building image count.
+    const image = typeof o.image === 'string' && o.image.match(/\/buildings\/(?:.*\/)?([^/]+?)(?:_tier\d+.*)?(?:\.\w+)?$/);
+    if (typeof k !== 'number' || !image) return null;
+    return BUILDING_KIND_NUMBERS.get(k) ?? BUILDING_SLUGS.get(building_slug(image[1]))
+      ?? BUILDING_SLUGS.get(building_slug(o.name)) ?? null;
+  }
   let my_buildings = [];
   function is_building(o) {
     if (!o || typeof o !== 'object') return false;
-    const k = o.kind ?? o.buildingKind;
-    const level = o.size ?? o.level;
-    return typeof k === 'string' && BUILDING_TYPES.has(k) && typeof level === 'number';
+    return building_type_id(o) !== null && typeof (o.size ?? o.level) === 'number';
   }
   function find_buildings(data, url, depth = 0) {
     if (!data || typeof data !== 'object' || depth > 2) return;
     if (Array.isArray(data)) {
       const list = data.filter(is_building);
       if (list.length && list.length >= data.length / 2) {
-        my_buildings = list.map(o => {
-          const k = o.kind ?? o.buildingKind;
-          return { id: o.id, kind: k, level: o.size ?? o.level, name: o.name };
-        });
+        my_buildings = list.map(o => ({ id: o.id, kind: building_type_id(o), level: o.size ?? o.level, name: o.name }));
+        const unknown = data.filter(o => !is_building(o));
+        if (unknown.length) console.warn('[SimCo Helper] Unknown buildings skipped:', unknown);
         console.log(`[SimCo Helper] Buildings loaded: ${my_buildings.length} (${url})`, data.find(is_building));
         render_calc();
         return;
@@ -2247,7 +2426,7 @@
   // (ticker, warehouse, retail, ...) is copied to this tab's sessionStorage and comes back
   // after the reload. Only a local copy of what the game already sent (not a request).
   const SESSION_KEY = (realm) => `simco_helper_realm_${realm}`;
-  const empty_finances = () => ({ cash: null, debt: null, cash_url: '', debt_url: '' });
+  const empty_finances = () => ({ cash: null, cash_url: '' });
   function stash_realm(realm) {
     try {
       sessionStorage.setItem(SESSION_KEY(realm), JSON.stringify({
@@ -2371,6 +2550,7 @@
       if (/\/resources-retail-info\//.test(msg.url)) load_retail(msg.data);
       if (/\/production-modifiers\//.test(msg.url)) load_modifiers(msg.data);
       if (/\/api\/v\d+\/resources\/\d+\/?(\?|$)/.test(msg.url)) load_warehouse(msg.data);
+      if (/\/market-order\/take\/?(\?|$)/.test(msg.url)) load_purchase(msg.data);
       find_economy(msg.data);
       find_finances(msg.data, msg.url);
       find_buildings(msg.data, msg.url);
@@ -2404,26 +2584,26 @@
 - Building level multiplies units/h and wages. The products table is at level 1: multiply units_hour and units_sold_hour by each building's level (unit_worker_cost and unit_admin_cost stay the same).
 
 ## Data I provide (below)
-- cash, debt, sales_speed_bonus, production_speed_bonus, admin_overhead, exchange_fee, transport_price, max_buildings (how many buildings my company level allows).
+- cash, sales_speed_bonus, production_speed_bonus, admin_overhead, exchange_fee, transport_price, max_buildings (how many buildings my company level allows).
 - buildings: my building types with how many I have and their levels.
 - current_stock: product, quantity, Exchange price and total value. I don't have the cost per unit: use the Exchange price as its value.
 - products: one row per building type I own and product. production rows = the game's production calculator (inputs with their Exchange price, transport_units, units_hour, unit_worker_cost, unit_admin_cost). retail rows = the game's sales calculator (retail_price, units_sold_hour, revenue_less_wages_per_unit). exchange_price is the current Exchange price of the product.
-- no_data means the game has not sent that value yet: say which conclusions depend on it. If debt interest or due dates are missing, ask me for them.
+- no_data means the game has not sent that value yet: say which conclusions depend on it.
 
 ## What I need
 1. A table per building with ALL possible products: $/h and $/day, buying the inputs and making them myself (if I own the building).
 2. For my stores: compare reselling (bought) versus my own product.
 3. The best allocation: what each building should do, respecting capacity (my own inputs must be enough; if not, how much I need to buy).
 4. Break-even price: how much the selling price can drop (or each input rise) before I stop making money, in $ and in %.
-5. Cash: how much I spend on inputs per hour and per day, and how many hours my current cash lasts. Warn me if it is not enough for the daily interest.
+5. Cash: how much I spend on inputs per hour and per day, and how many hours my current cash lasts.
 6. My stock: where to sell it (store or Exchange), how much it brings in and in how many hours it runs out.
-7. Final summary: total profit per hour and per day (ideal and realistic at 70–85%), minus interest.
-8. The 3 best investments with my cash (level upgrades, swapping a building for another type, quality research, paying back debt), with cost, extra $/h and days to pay back.
+7. Final summary: total profit per hour and per day (ideal and realistic at 70–85%).
+8. The 3 best investments with my cash (level upgrades, swapping a building for another type, quality research), with cost, extra $/h and days to pay back.
 9. Global profit of the whole company for the best allocation, per hour and per day, as one table with these rows:
    - Production used as my own input: count it only as the savings versus buying that input on the Exchange (no fee, no transport), so it is not counted twice.
    - Production sold on the Exchange: profit after fee and transport.
    - Sales in my stores: profit per store (revenue less wages − product cost).
-   - Total per factory and per store, then the grand total minus daily interest.`;
+   - Total per factory and per store, then the grand total.`;
 
   const base_prompt = () => AI_BASE_PROMPT.replace('{fee}', num(fee_rate() * 100)).replace('{realm}', SIMCO_REALM_NAMES[state.realm]);
 
@@ -2526,7 +2706,6 @@
     parts.push($ai_main.value.trim() || base_prompt());
     parts.push('## My situation\n\n' + [
       `cash: ${finances.cash == null ? 'no_data' : num(finances.cash)}`,
-      `debt: ${finances.debt == null ? 'no_data' : num(finances.debt)}`,
       `sales_speed_bonus: ${num(state.bonus.sales_speed || 0)}%`,
       `production_speed_bonus: ${num(state.bonus.prod_speed || 0)}%`,
       `admin_overhead: ${num(state.bonus.admin || 0)}%`,
@@ -2599,6 +2778,10 @@
         if (typeof saved.calc.open === 'boolean') state.calc.open = saved.calc.open;
         if (saved.calc.view === 'calc' || saved.calc.view === 'chain') state.calc.view = saved.calc.view;
         if (Number.isFinite(saved.calc.hours)) state.calc.hours = saved.calc.hours;
+      }
+      if (saved.purchases && typeof saved.purchases === 'object') {
+        const { open, x, y } = saved.purchases;
+        state.purchases = { open: open === true, x: Number.isFinite(x) ? x : null, y: Number.isFinite(y) ? y : null };
       }
       if (saved.realms && typeof saved.realms === 'object') {
         for (const [r, v] of Object.entries(saved.realms)) if (is_realm(r) && v && typeof v === 'object') state.realms[r] = v;

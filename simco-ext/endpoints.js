@@ -6,6 +6,7 @@
 const SIMCO_ENDPOINTS = {
   // ---------- Read ----------
   company:       '/api/v2/players/me/companies/',
+  my_buildings:  '/api/v2/companies/me/buildings/',   // buildings of the current company: [{ id, kind: 38 (number, not our letter), name, image, size = level, ... }]
   ticker:        (realm) => `/api/v3/market-ticker/${realm}/`,
   resources:     (company_id) => `/api/v3/resources/${company_id}/`,
   market:        (realm, kind) => `/api/v3/market/${realm}/${kind}/`,   // Exchange offers for one product

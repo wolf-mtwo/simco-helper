@@ -70,6 +70,12 @@ Chrome extension (Manifest V3) for **Sim Companies**. It adds a panel on the rig
 
 ---
 
+### Purchases (floating window)
+
+- The **BOUGHT** tab on the left edge opens a window in the center of the screen; drag it by its title.
+- It shows a grid with the icon of every product you buy on the Exchange and its average price (hover for the name). Only the average is kept: `(old average + current price) / 2`.
+- On a product's Exchange page, the offers **at or below your average** are painted green.
+
 ## Installation
 
 1. Open `chrome://extensions`.
