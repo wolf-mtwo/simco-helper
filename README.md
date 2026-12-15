@@ -30,7 +30,8 @@ Chrome extension (Manifest V3) for **Sim Companies**. It adds a panel on the rig
 
 - Every product your factories can make, with units per hour, Exchange price and cost per unit.
 - Two profits: **yellow** = price − inputs − wages − admin; **light blue** = also subtracts the Exchange fee and transport.
-- Boxes to try a **quality** and **sell price** (not saved), and below them the **3 best qualities** to make. Each line shows the sell price, the best Exchange price of each input, $/h, and $/h less wages and admin. Making ★3 uses ★2 inputs. Open the Exchange page of the product and its inputs to load the prices of each quality.
+- A **calculator** per product: type a sell price and a quality (both saved) and get the $/h, before and after wages and admin.
+- The **3 most profitable qualities** to make, never above the quality set in the calculator, with an editable sell price (not saved) and the best Exchange price of each input. Making ★3 uses ★2 inputs. Open the Exchange page of the product and its inputs to load the prices of each quality.
 - The **⇅** selector sorts by either one.
 - Takes the server's per-product production bonuses into account (for example Cows +25%).
 

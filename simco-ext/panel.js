@@ -54,6 +54,7 @@
     quality_pct: 1.5,      // extra cost per quality star, in % (0 to 9.99, 2 decimals)
     personal_price: {},    // retail kind -> personal buying price typed on its row (missing or 0 = Exchange price / own cost)
     retail_quality: {},    // retail kind -> quality typed on its row (missing or 0 = general quality)
+    sell_tries: {},        // Production calculator: kind -> { price, quality } typed on its row (price missing = Exchange price)
     language: 'es',
     sections: { contact: false, settings: false, warehouse: false, ai: false },  // open/closed dropdowns
     fee_version: 2,        // fee migration version (see startup)
@@ -79,6 +80,7 @@
       economy: state.economy, source: state.source, tab: state.tab, active: state.active, sort: state.sort,
       quality: state.quality, quality_pct: state.quality_pct,
       personal_price: state.personal_price, retail_quality: state.retail_quality,
+      sell_tries: state.sell_tries,
       calc_rows: state.calc.rows, calc_hours: state.calc.hours,
       chain_rows: state.chain.rows, chain_prices: state.chain.prices };
   }
@@ -106,6 +108,7 @@
     state.quality = s.quality && typeof s.quality === 'object' ? s.quality : {};
     state.personal_price = s.personal_price && typeof s.personal_price === 'object' ? s.personal_price : {};
     state.retail_quality = s.retail_quality && typeof s.retail_quality === 'object' ? s.retail_quality : {};
+    state.sell_tries = s.sell_tries && typeof s.sell_tries === 'object' ? s.sell_tries : {};
     state.quality_pct = Number.isFinite(s.quality_pct) && s.quality_pct >= 0 && s.quality_pct <= 9.99 ? s.quality_pct : 1.5;
     state.calc.rows = Array.isArray(s.calc_rows) ? s.calc_rows.filter(r => r && calc_type_of(r.type)) : [];
     state.chain.rows = Array.isArray(s.chain_rows) ? s.chain_rows.filter(r => r && calc_type_of(r.type)) : [];
@@ -121,7 +124,7 @@
   function save_state() {
     if (!state_loaded) return;
     state.realms[state.realm] = realm_snapshot();
-    const { bonus, server, transport_price, economy, source, quality, quality_pct, personal_price, retail_quality, tab, active, sort, calc, chain, purchases: purchases_window, ...shared } = state;
+    const { bonus, server, transport_price, economy, source, quality, quality_pct, personal_price, retail_quality, sell_tries, tab, active, sort, calc, chain, purchases: purchases_window, ...shared } = state;
     chrome.storage.local.set({ simco_helper: { ...shared, calc: { open: calc.open, view: calc.view }, purchases: { x: purchases_window.x, y: purchases_window.y } } });  // calc.open is read by content.js
   }
 
@@ -412,10 +415,18 @@
       }
       .row_input.personal_price_input { width: 70px; }
       .row_input.quality_input { width: 40px; }
-      /* Production: a line to try a quality and price, and the 3 best qualities (sell, inputs, $/h, less wages and admin). */
+      /* Production calculator: selling price, quality, $/h and $/h less wages and admin. */
+      .calculator { display: flex; flex-wrap: wrap; align-items: center; width: 100%; font: 700 12px/1.3 system-ui, sans-serif; white-space: nowrap; }
+      .calculator .row_input { height: 20px; font-size: 12px; }
+      .calculator .sell_price_input { width: 58px; }
+      .calculator .sell_quality_input { width: 30px; }
+      .calculator .result { margin-left: auto; }
+      .calculator .before { color: #ffd166; } .calculator .after { color: #4cd07d; }
+      .calculator .neg { color: #e06767; }
+      /* The 3 best qualities to make: sell, inputs, $/h, $/h less wages and admin. */
       .quality_list { width: 100%; }
       .quality_row {
-        display: grid; grid-template-columns: 28px 48px 1fr 42px 42px; align-items: center;
+        display: grid; grid-template-columns: 25px 46px 1fr 40px 40px; align-items: center;
         border-top: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.08);
         font: 700 12px/1.3 system-ui, sans-serif; white-space: nowrap;
       }
@@ -428,15 +439,14 @@
       .quality_row .input_price .star { color: #ffd166; }
       .quality_row input[type=number] { appearance: textfield; -moz-appearance: textfield; }
       .quality_row input::-webkit-inner-spin-button { display: none; }
-      .quality_row.best { cursor: pointer; }
-      .quality_row.best:hover { background: rgba(255,255,255,.2); }
       .quality_row .wide { grid-column: 3 / -1; }
-      .quality_row a.input_price { color: #7fd7ff; text-decoration: none; }
-      .quality_row a.input_price:hover { text-decoration: underline; }
+      .load_link { display: flex; align-items: center; color: #7fd7ff; text-decoration: none; }
+      .load_link img { width: 16px; height: 16px; object-fit: contain; }
+      .load_link:hover { text-decoration: underline; }
       .quality_row .before { color: #ffd166; } .quality_row .after { color: #4cd07d; }
       .quality_row .neg { color: #e06767; }
       .quality_row .row_input { width: 100%; height: 18px; font-size: 12px; }
-      .quality_row .row_input.edited { border-color: #ffd166; color: #ffd166; }
+      .calculator .row_input.edited, .quality_row .row_input.edited { border-color: #ffd166; color: #ffd166; }
       .row_star { flex: none; color: #ffd166; margin-left: 0; }
       .up { color: #4cd07d; } .down { color: #e06767; }
       .empty { padding: 0; color: #ddd; }
@@ -1055,7 +1065,7 @@
 
   // Store tab: "Clear" puts the quality and the Buy price of every row of this tab back to 0 (general
   // quality, Exchange price / own cost). Only products of this tab; the Space tab keeps its values.
-  // Production tab: forgets the selling prices and qualities typed on its rows (they are not saved).
+  // Production tab: forgets the calculator values and the prices typed on the lists.
   const CLEAR_KEYS = { store: ['retail_quality', 'personal_price'], production: [] };
   function build_clear_button() {
     const kinds = new Set();
@@ -1065,10 +1075,10 @@
     b.className = 'reset_btn';
     b.textContent = translate('clear');
     b.title = translate(state.tab === 'store' ? 'clear_title' : 'clear_production_title');
-    b.disabled = state.tab === 'production' ? !sell_tries.size
+    b.disabled = state.tab === 'production' ? !(Object.keys(state.sell_tries).length || list_prices.size)
       : !keys.some(key => Object.keys(state[key]).some(k => kinds.has(k)));
     b.onclick = () => {
-      if (state.tab === 'production') sell_tries.clear();
+      if (state.tab === 'production') { state.sell_tries = {}; list_prices.clear(); }
       for (const key of keys) for (const k of Object.keys(state[key])) if (kinds.has(k)) delete state[key][k];
       save_state();
       render_buildings();
@@ -1299,7 +1309,7 @@
       row.appendChild(main);
       const offers = retail_mode() && best_offers_list(t.kind);
       if (offers) row.appendChild(offers);
-      if (state.tab === 'production' && has_profit) row.appendChild(quality_list(t, g, base));
+      if (state.tab === 'production' && has_profit) row.append(calculator_line(t, g, base), best_qualities_list(t, g, base));
       row.appendChild(build_extras(t.kind, base));
       $list.appendChild(row);
     }
@@ -1351,9 +1361,9 @@
   }
 
   // ---------- Production: $/h by quality ----------
-  // Typed by the player: kind -> { price, quality } (price missing = Exchange price at that quality).
+  // Selling prices typed on the lists of best qualities: "kind_quality" -> price.
   // In memory only: a refresh or a realm change forgets them.
-  const sell_tries = new Map();
+  const list_prices = new Map();
 
   // Best Exchange offer of a product with at least this quality: { price, quality }. Quality 0 is the ticker price;
   // the others need the product's offers, which the game sends when its Exchange page is opened (null without them).
@@ -1376,133 +1386,164 @@
       return { kind: input, amount, needed, offer: own != null ? { price: own, quality: needed } : best_offer_at(input, needed) };
     });
   }
-  // One line of the Inputs column: "$100 (icon) ★2", or a link to the input's Exchange page when its price is missing.
-  function input_price_el({ kind, amount, needed, offer }, base) {
-    const el = document.createElement(offer ? 'span' : 'a');
-    el.className = 'input_price';
-    const name = name_of(kind);
+  // Link to the Exchange page of a product whose price is missing (opened only by the player's click).
+  // With that page already loaded, it means that nobody sells that quality.
+  function load_link(kind, quality, base) {
+    const a = document.createElement('a');
+    a.className = 'load_link';
+    a.href = `https://www.simcompanies.com/market/resource/${kind}/`;
+    a.title = translate('quality_open_title', { name: name_of(kind), quality });
+    a.append(translate(market_offers.has(kind) ? 'quality_no_offers' : 'quality_load'), product_icon(kind, base));
+    return a;
+  }
+  function product_icon(kind, base) {
     const src = image_of(kind);
     const icon = document.createElement(src ? 'img' : 'span');
-    if (src) icon.src = base + src; else icon.textContent = name;
-    if (offer) {
-      el.title = `${name}: ${fmt(amount)} × $${fmt(offer.price)} = $${round2(amount * offer.price)} ${translate('per_unit')}`;
-      const star = document.createElement('span');
-      star.className = 'star';
-      star.textContent = '★' + offer.quality;
-      el.append('$' + (offer.price >= 1000 ? fmt(offer.price) : round2(offer.price)), icon, star);
-    } else {
-      // Opened only by the player's click. With the page already loaded, nobody sells that quality.
-      const loaded = market_offers.has(kind);
-      el.href = `https://www.simcompanies.com/market/resource/${kind}/`;
-      el.title = translate('quality_open_title', { name, quality: needed });
-      el.append(translate(loaded ? 'quality_no_offers' : 'quality_load'), icon);
-    }
-    return el;
+    if (src) icon.src = base + src; else icon.textContent = name_of(kind);
+    return icon;
   }
-
-  // Result of making one quality and selling it at `price`: $/h = (price − inputs) × u/h (before) and the same
-  // less wages and admin (after). Both null when a price is missing.
-  function quality_result(kind, quality, price, g) {
-    const inputs = inputs_at(kind, quality);
-    const known = price != null && inputs.every(i => i.offer);
-    const before = known ? (price - inputs.reduce((sum, i) => sum + i.amount * i.offer.price, 0)) * g.uh : null;
-    return { kind, quality, price, inputs, before, after: known ? before - (g.worker_u + g.admin_u) * g.uh : null };
-  }
-  // Cells after the selling price: inputs, $/h and $/h less wages and admin.
-  function append_result(line, r, base) {
-    const cell = document.createElement('span');
-    // No price for the product itself at this quality: the same message, for its own Exchange page.
-    if (r.price == null) cell.append(input_price_el({ kind: r.kind, needed: r.quality, offer: null }, base));
-    cell.append(...r.inputs.map(i => input_price_el(i, base)));
-    if (!cell.childNodes.length) cell.textContent = '—';
-    line.appendChild(cell);
-    if (r.before == null) { cell.className = 'wide'; return; }  // no $/h: the message uses its space
-    const value = (cls, v) => `<span class="${cls}${v < 0 ? ' neg' : ''}">${fmt(Math.round(v))}</span>`;
-    line.insertAdjacentHTML('beforeend', value('before', r.before) + value('after', r.after));
-  }
-
-  const BEST_QUALITIES = 3;
-  function quality_list(t, g, base) {
-    const { kind } = t;
-    const market_price = (quality) => {
-      const offer = best_offer_at(kind, quality);
-      return offer && Math.round(offer.price * 1000) / 1000;
-    };
-    const set_try = (value) => {
-      if (value.price || value.quality) sell_tries.set(kind, value); else sell_tries.delete(kind);
+  // Number box of the Production rows. `key` finds the same box after the list is rebuilt, to keep the focus on it.
+  function number_box(cls, key, value, title, edited, on_change) {
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.min = '0';
+    input.className = `row_input ${cls}${edited ? ' edited' : ''}`;
+    input.value = value ?? '';
+    input.title = title;
+    input.dataset.key = key;
+    input.addEventListener('keydown', e => e.stopPropagation());
+    input.addEventListener('click', e => e.stopPropagation());
+    input.addEventListener('change', () => {
+      on_change(Math.round((parseFloat(input.value) || 0) * 1000) / 1000);
       render_buildings();   // turns the Clear button on/off
       render_list();
+      $list.querySelector(`.row_input[data-key="${key}"]`)?.focus();
+    });
+    return input;
+  }
+  // Result of making one quality and selling it at `price`: $/h = (price − inputs) × u/h (before) and the same
+  // less wages and admin (after). Both null when a price is missing.
+  function quality_result(kind, quality, price, inputs, g) {
+    const known = price != null && inputs.every(i => i.offer);
+    const before = known ? (price - inputs.reduce((sum, i) => sum + i.amount * i.offer.price, 0)) * g.uh : null;
+    return { quality, price, inputs, before, after: known ? before - (g.worker_u + g.admin_u) * g.uh : null };
+  }
+  const round_price = (v) => v == null ? null : Math.round(v * 1000) / 1000;
+  const market_price_at = (kind, quality) => round_price(best_offer_at(kind, quality)?.price);
+  const hour_value_html = (cls, v) => `<span class="${cls}${v < 0 ? ' neg' : ''}">${fmt(Math.round(v))}</span>`;
+
+  // Calculator of a Production row: selling price and quality (both saved per realm) -> $/h and $/h less wages
+  // and admin. The inputs are at their Exchange price, not at the ones typed on the list below.
+  function calculator_line(t, g, base) {
+    const { kind } = t;
+    const saved = state.sell_tries[kind] || {};
+    const quality = saved.quality || 0;
+    const market = market_price_at(kind, quality);
+    const save = (value) => {
+      if (value.price || value.quality) state.sell_tries[kind] = value; else delete state.sell_tries[kind];
+      save_state();
     };
+    const price_box = number_box('sell_price_input', `${kind}_price`, saved.price ?? market,
+      translate('calculator_price_title', { price: market == null ? '—' : fmt(market) }), saved.price != null,
+      (v) => save({ quality, ...(v > 0 ? { price: v } : {}) }));
+    price_box.step = '0.1';
+    const quality_box = number_box('sell_quality_input', `${kind}_quality`, quality, translate('sell_quality_title'), quality > 0,
+      (v) => save({ ...saved, quality: Math.min(Math.trunc(v), MAX_QUALITY) }));
+    quality_box.max = String(MAX_QUALITY);
+
+    const line = document.createElement('div');
+    line.className = 'calculator';
+    const star = document.createElement('span');
+    star.className = 'row_star';
+    star.textContent = '★';
+    line.append('$', price_box, star, quality_box);
+    const r = quality_result(kind, quality, saved.price ?? market, inputs_at(kind, quality), g);
+    const result = document.createElement('span');
+    result.className = 'result';
+    if (r.before != null) {
+      result.title = translate('calculator_title');
+      result.innerHTML = `$/h: ${hour_value_html('before', r.before)} · ${hour_value_html('after', r.after)}`;
+    } else {
+      // One missing price at a time: the product's own, then its inputs.
+      const missing = r.inputs.find(i => !i.offer);
+      result.appendChild(r.price == null ? load_link(kind, quality, base) : load_link(missing.kind, missing.needed, base));
+    }
+    line.appendChild(result);
+    return line;
+  }
+
+  // The 3 qualities that earn the most to the producer: $/h less wages and admin, selling at the Exchange price of each
+  // one. The quality set in the calculator is the highest one the player can make: no line goes above it.
+  // The ones without the price of an input go last. The selling price can be edited (not saved): it changes that
+  // line only, and the order stays the same.
+  const BEST_QUALITIES = 3;
+  function best_qualities_list(t, g, base) {
+    const { kind } = t;
+    const max_quality = (state.sell_tries[kind] || {}).quality || 0;
     const list = document.createElement('div');
     list.className = 'quality_list';
     list.insertAdjacentHTML('beforeend', `<div class="quality_row titles"><span class="star">★</span><span>${translate('sell')}</span>` +
       `<span title="${translate('quality_inputs_title')}">${translate('inputs')}</span><span title="${translate('quality_before_title')}">$/h</span>` +
       `<span title="${translate('quality_after_title')}">${translate('quality_after')}</span></div>`);
 
-    // 1. Line with the quality and selling price boxes.
-    const typed = sell_tries.get(kind) || {};
-    const quality = typed.quality || 0;
-    const market = market_price(quality);
-    const price = typed.price ?? market;
-    const make = (cls, value, title, edited, on_change) => {
-      const input = document.createElement('input');
-      input.type = 'number';
-      input.min = '0';
-      input.className = `row_input ${cls}${edited ? ' edited' : ''}`;
-      input.value = value ?? '';
-      input.title = title;
-      input.dataset.kind = String(kind);
-      input.addEventListener('keydown', e => e.stopPropagation());
-      input.addEventListener('click', e => e.stopPropagation());
-      input.addEventListener('change', () => {
-        on_change(parseFloat(input.value) || 0);
-        // The list was rebuilt: keep the focus on the same box so the arrow keys keep working.
-        $list.querySelector(`.${cls}[data-kind="${kind}"]`)?.focus();
-      });
-      return input;
-    };
-    const quality_input = make('sell_quality_input', quality, translate('sell_quality_title'), quality > 0,
-      (v) => set_try({ ...typed, quality: Math.min(Math.max(Math.trunc(v), 0), MAX_QUALITY) }));
-    quality_input.max = String(MAX_QUALITY);
-    const price_input = make('sell_price_input', price, translate('sell_price_title', { price: market == null ? '—' : fmt(market) }),
-      typed.price != null, (v) => {
-        const n = Math.round(v * 1000) / 1000;
-        set_try({ quality, ...(n > 0 && n !== market ? { price: n } : {}) });
-      });
-    price_input.step = '0.1';
-    const try_line = document.createElement('div');
-    try_line.className = 'quality_row';
-    try_line.append(quality_input, price_input);
-    append_result(try_line, quality_result(kind, quality, price, g), base);
-    list.appendChild(try_line);
-
-    // 2. The best qualities to make, at Exchange prices, by $/h less wages and admin. The ones without
-    // the price of an input go last. Clicking one puts its quality in the boxes.
+    // Qualities worth comparing: 0, the ones on sale and the highest the player can make.
     const offers = market_offers.get(kind);
-    if (!offers) {
+    const results = [...new Set([0, ...(offers || []).map(o => o.quality), ...(offers ? [max_quality] : [])])]
+      .filter(q => q <= max_quality && market_price_at(kind, q) != null)
+      .map(q => quality_result(kind, q, market_price_at(kind, q), inputs_at(kind, q), g))
+      .sort((a, b) => (b.after ?? -Infinity) - (a.after ?? -Infinity) || a.quality - b.quality);
+    for (const { quality, price: market, inputs } of results.slice(0, BEST_QUALITIES)) {
+      const key = `${kind}_${quality}`;
+      const price = list_prices.get(key) ?? market;
+      const r = quality_result(kind, quality, price, inputs, g);
+
+      const line = document.createElement('div');
+      line.className = 'quality_row';
+      const star = document.createElement('span');
+      star.className = 'star';
+      star.textContent = '★' + quality;
+      star.title = translate('quality_best_title');
+      // The Exchange price until another is typed; empty or 0 goes back to it.
+      const price_box = number_box('sell', `${key}_sell`, price, translate('sell_price_title', { price: fmt(market) }), list_prices.has(key),
+        (v) => { if (v > 0 && v !== market) list_prices.set(key, v); else list_prices.delete(key); });
+      price_box.step = '0.1';
+      line.append(star, price_box);
+
+      const cell = document.createElement('span');
+      if (!inputs.length) cell.textContent = '—';
+      for (const i of inputs) {
+        const el = document.createElement('span');
+        el.className = 'input_price';
+        if (i.offer) {
+          const { price: cost, quality: q } = i.offer;
+          el.title = `${name_of(i.kind)}: ${fmt(i.amount)} × $${fmt(cost)} = $${round2(i.amount * cost)} ${translate('per_unit')}`;
+          const q_star = document.createElement('span');
+          q_star.className = 'star';
+          q_star.textContent = '★' + q;
+          el.append('$' + (cost >= 1000 ? fmt(cost) : round2(cost)), product_icon(i.kind, base), q_star);
+        } else el.append(load_link(i.kind, i.needed, base));
+        cell.appendChild(el);
+      }
+      line.appendChild(cell);
+      if (r.before != null) line.insertAdjacentHTML('beforeend', hour_value_html('before', r.before) + hour_value_html('after', r.after));
+      else cell.className = 'wide';  // no $/h: the message uses its space
+      list.appendChild(line);
+    }
+
+    // What is missing to rank every quality: the product's own offers, or an input of a quality left out of the list.
+    // (With the limit at 0 the ticker price is enough.)
+    const to_load = !offers ? max_quality > 0 && { kind, needed: max_quality }
+      : results.slice(BEST_QUALITIES).flatMap(r => r.inputs).find(i => !i.offer && !market_offers.has(i.kind));
+    if (to_load) {
       const line = document.createElement('div');
       line.className = 'quality_row';
       line.innerHTML = `<span class="star" style="grid-column: 1 / 3">${translate('quality_best')}</span>`;
       const cell = document.createElement('span');
-      cell.className = 'wide';
-      cell.append(input_price_el({ kind, needed: 0, offer: null }, base));
+      cell.className = 'wide input_price';
+      cell.appendChild(load_link(to_load.kind, to_load.needed, base));
       line.appendChild(cell);
       list.appendChild(line);
-      return list;
     }
-    [...new Set([0, ...offers.map(o => o.quality)])]
-      .map(q => quality_result(kind, q, market_price(q), g))
-      .sort((a, b) => (b.after ?? -Infinity) - (a.after ?? -Infinity) || a.quality - b.quality)
-      .slice(0, BEST_QUALITIES)
-      .forEach(r => {
-        const line = document.createElement('div');
-        line.className = 'quality_row best';
-        line.innerHTML = `<span class="star">★${r.quality}</span><span>$${r.price >= 1000 ? fmt(r.price) : round2(r.price)}</span>`;
-        line.title = translate('quality_best_title');
-        line.onclick = (e) => { if (!e.target.closest('a')) set_try({ quality: r.quality }); };
-        append_result(line, r, base);
-        list.appendChild(line);
-      });
     return list;
   }
 
@@ -2680,7 +2721,7 @@
     save_state();  // keeps the settings of the realm we leave
     if (realm_known) { clearTimeout(session_timer); stash_realm(state.realm); }
     state.realm = realm;
-    sell_tries.clear();
+    list_prices.clear();
     if (realm_known) { restore_realm(realm); render_realm(); }
   }
 
