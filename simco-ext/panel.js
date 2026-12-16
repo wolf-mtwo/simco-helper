@@ -1470,7 +1470,7 @@
     star.textContent = '★';
     line.append('$', price_box, star, quality_box);
     // Nobody sells this quality: the $/h uses the default or typed price, and the warning stays visible.
-    if (no_offers) line.appendChild(load_link(kind, quality, base));
+    if (no_offers && (saved.price ?? market) != null) line.appendChild(load_link(kind, quality, base));
     const r = quality_result(kind, quality, saved.price ?? market, inputs_at(kind, quality), g);
     const result = document.createElement('span');
     result.className = 'result';
@@ -1491,18 +1491,42 @@
   // The ones without the price of an input go last. The selling price can be edited (not saved): it changes that
   // line only, and the order stays the same.
   const BEST_QUALITIES = 3;
+  // Products whose Exchange page has to be opened before ranking up to `max_quality`: the product itself and its inputs.
+  // Quality 0 is the ticker price, so only the ones needed at quality 1 or more count. [{ kind, needed }]
+  function offers_to_load(kind, max_quality) {
+    return [{ kind, needed: max_quality }, ...inputs_at(kind, max_quality).filter(i => !is_no_exchange(i.kind))]
+      .filter((p, idx, all) => p.needed > 0 && !market_offers.has(p.kind) && all.findIndex(o => o.kind === p.kind) === idx);
+  }
   function best_qualities_list(t, g, base) {
     const { kind } = t;
     const max_quality = (state.sell_tries[kind] || {}).quality || 0;
     const list = document.createElement('div');
     list.className = 'quality_list';
+    // Without every price the ranking would be wrong: first ask for the missing ones, one link per product.
+    const to_load = offers_to_load(kind, max_quality);
+    if (to_load.length) {
+      const line = document.createElement('div');
+      line.className = 'quality_row';
+      line.innerHTML = `<span class="star" style="grid-column: 1 / 3">${translate('quality_best')}</span>`;
+      const cell = document.createElement('span');
+      cell.className = 'wide';
+      for (const p of to_load) {
+        const el = document.createElement('span');
+        el.className = 'input_price';
+        el.appendChild(load_link(p.kind, p.needed, base));
+        cell.appendChild(el);
+      }
+      line.appendChild(cell);
+      list.appendChild(line);
+      return list;
+    }
     list.insertAdjacentHTML('beforeend', `<div class="quality_row titles"><span class="star">★</span><span>${translate('sell')}</span>` +
       `<span title="${translate('quality_inputs_title')}">${translate('inputs')}</span><span title="${translate('quality_hour_title')}">$/h</span>` +
       `<span title="${translate('quality_net_title')}">${translate('quality_net')}</span></div>`);
 
     // Qualities worth comparing: 0, the ones on sale and the highest the player can make.
-    const offers = market_offers.get(kind);
-    const results = [...new Set([0, ...(offers || []).map(o => o.quality), ...(offers ? [max_quality] : [])])]
+    const offers = market_offers.get(kind) || [];
+    const results = [...new Set([0, ...offers.map(o => o.quality), max_quality])]
       .filter(q => q <= max_quality && market_price_at(kind, q) != null)
       .map(q => quality_result(kind, q, market_price_at(kind, q), inputs_at(kind, q), g))
       .sort((a, b) => (b.net ?? -Infinity) - (a.net ?? -Infinity) || a.quality - b.quality);
@@ -1544,21 +1568,6 @@
       line.appendChild(cell);
       if (r.hour != null) line.insertAdjacentHTML('beforeend', hour_value_html('hour', r.hour) + hour_value_html('net_hour', r.net));
       else cell.className = 'wide';  // no $/h: the message uses its space
-      list.appendChild(line);
-    }
-
-    // What is missing to rank every quality: the product's own offers, or an input of a quality left out of the list.
-    // (With the limit at 0 the ticker price is enough.)
-    const to_load = !offers ? max_quality > 0 && { kind, needed: max_quality }
-      : results.slice(BEST_QUALITIES).flatMap(r => r.inputs).find(i => !i.offer && !market_offers.has(i.kind));
-    if (to_load) {
-      const line = document.createElement('div');
-      line.className = 'quality_row';
-      line.innerHTML = `<span class="star" style="grid-column: 1 / 3">${translate('quality_best')}</span>`;
-      const cell = document.createElement('span');
-      cell.className = 'wide input_price';
-      cell.appendChild(load_link(to_load.kind, to_load.needed, base));
-      line.appendChild(cell);
       list.appendChild(line);
     }
     return list;
@@ -2559,7 +2568,11 @@
     const kind = Number(m[1]);
     const offers = list.filter(o => o && o.kind === kind && typeof o.price === 'number')
       .map(o => ({ price: o.price, quality: Number(o.quality) || 0, quantity: Number(o.quantity) || 0 }));
-    if (!offers.length) return;
+    if (!offers.length) {
+      // Nobody sells it: loaded with no offers, so the lists stop asking to load it.
+      if (!list.length) { market_offers.set(kind, []); render_list(); }
+      return;
+    }
     market_offers.set(kind, offers);
     render_list();
     const price = Math.min(...offers.map(o => o.price));
